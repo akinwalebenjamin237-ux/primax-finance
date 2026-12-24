@@ -1,5 +1,5 @@
-const CACHE_NAME="primax-finance-shell-v3";
-const SHELL=["/","/manifest.webmanifest","/icons/primax-finance-48.png","/icons/primax-finance-180.png","/icons/primax-finance-192.png","/icons/primax-finance-512.png"];
+const CACHE_NAME="primax-finance-shell-v4";
+const SHELL=["/","/manifest.webmanifest","/icons/primax-finance-48.png?v=4","/icons/primax-finance-180.png?v=4","/icons/primax-finance-192.png?v=4","/icons/primax-finance-512.png?v=4"];
 self.addEventListener("install",event=>{
   event.waitUntil(caches.open(CACHE_NAME).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting()));
 });
