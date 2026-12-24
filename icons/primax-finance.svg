@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<rect width="512" height="512" rx="92" fill="#080E4A"/>
+<circle cx="256" cy="177" r="117" fill="#1554c8" stroke="#fff" stroke-width="15"/>
+<path d="M220 100c-20 0-35 15-35 35 0 19 15 34 35 34s35-15 35-34c0-20-15-35-35-35z" fill="#ff4b16"/>
+<path d="M180 169l82 24 79 73-20 22-78-66-7 115h-41l-8-121-44-15z" fill="#ff4b16"/>
+<path d="M85 232l342 0-24 196H109z" fill="#080E4A" stroke="#fff" stroke-width="12"/>
+<text x="256" y="347" text-anchor="middle" font-family="Arial,sans-serif" font-size="76" font-weight="900" fill="#fff">PRI<tspan fill="#ff4b16">MAX</tspan></text>
+<text x="256" y="474" text-anchor="middle" font-family="Arial,sans-serif" font-size="43" font-weight="800" fill="#fff">FINANCE</text>
+</svg>
