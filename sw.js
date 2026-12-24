@@ -1,5 +1,5 @@
-const CACHE_NAME="primax-finance-shell-v2";
-const SHELL=["/","/manifest.webmanifest","/icons/primax-finance.svg"];
+const CACHE_NAME="primax-finance-shell-v3";
+const SHELL=["/","/manifest.webmanifest","/icons/primax-finance-48.png","/icons/primax-finance-180.png","/icons/primax-finance-192.png","/icons/primax-finance-512.png"];
 self.addEventListener("install",event=>{
   event.waitUntil(caches.open(CACHE_NAME).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting()));
 });
@@ -18,7 +18,7 @@ self.addEventListener("fetch",event=>{
       if(response&&response.ok)caches.open(CACHE_NAME).then(cache=>cache.put("/",response.clone())).catch(()=>{});
       return response;
     }).catch(async()=> (await caches.match("/")) || new Response("Primax Finance is offline. Reconnect to the internet and try again.",{status:503,headers:{"Content-Type":"text/plain;charset=utf-8"}})));
-  } else if(url.pathname==="/manifest.webmanifest"||url.pathname==="/icons/primax-finance.svg"){
+  } else if(url.pathname==="/manifest.webmanifest"||url.pathname.startsWith("/icons/primax-finance-")){
     event.respondWith(caches.match(request).then(cached=>cached||fetch(request)));
   }
 });
