@@ -1994,6 +1994,19 @@ body.show-landing #landing{display:block}
 @media(prefers-reduced-motion:reduce){#pwaInstallBtn{transition:none}}
 </style>
 
+
+<meta name="theme-color" content="#080E4A">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="/icons/primax-finance.svg">
+<link rel="apple-touch-icon" href="/icons/primax-finance.svg">
+<style id="primax-pwa-install-style">
+#primaxInstallButton{position:fixed;right:18px;bottom:calc(18px + env(safe-area-inset-bottom,0px));z-index:100000;display:inline-flex;align-items:center;justify-content:center;gap:9px;border:0;border-radius:999px;padding:12px 16px;background:#080E4A;color:#fff;font:700 13px/1.1 Inter,"Segoe UI",Arial,sans-serif;box-shadow:0 8px 24px rgba(8,14,74,.28);cursor:pointer}
+#primaxInstallButton svg{width:18px;height:18px;flex:0 0 18px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#primaxInstallButton:focus-visible{outline:3px solid #ff4b16;outline-offset:3px}
+#primaxInstallButton[hidden]{display:none!important}
+@media(max-width:520px){#primaxInstallButton{right:12px;bottom:calc(14px + env(safe-area-inset-bottom,0px));padding:11px 14px;font-size:12px}}
+</style>
+
 </head>
 <body class="show-landing">
 <button id="pwaInstallBtn" type="button" aria-label="Install Primax Finance app" hidden>Install App</button>
@@ -2881,6 +2894,38 @@ if(configReady() && window.supabase){
         console.warn('Primax Finance offline support could not be enabled:', error);
       });
     });
+  }
+})();
+</script>
+
+
+<button id="primaxInstallButton" type="button" aria-label="Install Primax Finance">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 17v3h14v-3"/></svg>
+  <span>Install App</span>
+</button>
+<script id="primax-pwa-install-script">
+(function(){
+  var button=document.getElementById('primaxInstallButton');
+  if(!button)return;
+  var promptEvent=null;
+  var standalone=(window.matchMedia&&window.matchMedia('(display-mode: standalone)').matches)||window.navigator.standalone===true;
+  if(standalone){button.hidden=true;return;}
+  window.addEventListener('beforeinstallprompt',function(event){
+    event.preventDefault();promptEvent=event;button.hidden=false;
+  });
+  button.addEventListener('click',async function(){
+    if(promptEvent){
+      var event=promptEvent;promptEvent=null;await event.prompt();
+      var choice=await event.userChoice;if(choice&&choice.outcome==='accepted')button.hidden=true;
+      return;
+    }
+    var apple=/iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+    if(apple)alert('To install Primax Finance:\n1. Open this page in Safari.\n2. Tap Share.\n3. Choose Add to Home Screen.\n4. Tap Add.');
+    else alert('Open your browser menu and choose Install app or Add to Home screen.');
+  });
+  window.addEventListener('appinstalled',function(){button.hidden=true;promptEvent=null;});
+  if('serviceWorker' in navigator && (location.protocol==='https:'||location.hostname==='localhost')){
+    window.addEventListener('load',function(){navigator.serviceWorker.register('/sw.js',{scope:'/'}).catch(function(e){console.warn('PWA service worker registration failed',e);});},{once:true});
   }
 })();
 </script>
