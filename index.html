@@ -1976,8 +1976,27 @@ body.show-landing #landing{display:block}
 #recent .activity-icon[style*="#eef7f3"]{background:#EAEEFA!important;color:#061A66!important}
 .quick button[onclick*="'planned'"] i,#dashboard .quick button[onclick*="'planned'"] i{background:#FF0724!important;color:#fff!important}
 </style>
+
+<meta name="theme-color" content="#061A66">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Primax Finance">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/primax-finance-192.png">
+<link rel="apple-touch-icon" href="/icons/primax-finance-192.png">
+<style id="primax-pwa-install-styles">
+#pwaInstallBtn[hidden]{display:none!important}
+#pwaInstallBtn{position:fixed;right:18px;bottom:18px;z-index:10050;display:inline-flex;align-items:center;justify-content:center;gap:9px;padding:13px 20px;border:0;border-radius:999px;background:#FF0724;color:#fff;font:800 14px/1.2 "Plus Jakarta Sans",Inter,Arial,sans-serif;letter-spacing:.1px;box-shadow:0 12px 30px rgba(6,26,102,.28);cursor:pointer}
+#pwaInstallBtn:hover{transform:translateY(-2px);box-shadow:0 16px 34px rgba(6,26,102,.34)}
+#pwaInstallBtn:focus-visible{outline:3px solid #061A66;outline-offset:3px}
+@media(max-width:600px){#pwaInstallBtn{right:12px;bottom:calc(12px + env(safe-area-inset-bottom));padding:12px 16px;font-size:13px}}
+@media(prefers-reduced-motion:reduce){#pwaInstallBtn{transition:none}}
+</style>
+
 </head>
 <body class="show-landing">
+<button id="pwaInstallBtn" type="button" aria-label="Install Primax Finance app" hidden>Install App</button>
 <div id="landing"><div class="lp-wrap">
 <header class="lp-nav"><div class="lp-brand"><img data-primax-logo alt="Primax Prevarsity logo"><span>PRIMAX FINANCE<small>Intelligence and Character</small></span></div>
 <nav class="lp-links"><button type="button" data-scroll="lp-features">Features</button><button type="button" data-scroll="lp-ceo">For the CEO</button><button type="button" data-scroll="lp-sec">For the Secretary</button></nav>
@@ -2814,4 +2833,56 @@ if(configReady() && window.supabase){
  new MutationObserver(welcome).observe($('userName'),{childList:true,characterData:true,subtree:true});welcome();
 })();
 </script>
+
+<script id="primax-pwa-install">
+(function(){
+  const installButton = document.getElementById('pwaInstallBtn');
+  let installPromptEvent = null;
+  if (!installButton) return;
+
+  const isStandalone = () =>
+    (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+    window.navigator.standalone === true;
+  const isIOS = /iphone|ipad|ipod/i.test(window.navigator.userAgent || '') ||
+    (window.navigator.platform === 'MacIntel' && window.navigator.maxTouchPoints > 1);
+
+  if (!isStandalone()) installButton.hidden = false;
+
+  window.addEventListener('beforeinstallprompt', function(event){
+    event.preventDefault();
+    installPromptEvent = event;
+    installButton.hidden = false;
+  });
+
+  window.addEventListener('appinstalled', function(){
+    installPromptEvent = null;
+    installButton.hidden = true;
+  });
+
+  installButton.addEventListener('click', async function(){
+    if (installPromptEvent) {
+      const promptEvent = installPromptEvent;
+      installPromptEvent = null;
+      await promptEvent.prompt();
+      const choice = await promptEvent.userChoice;
+      if (choice && choice.outcome === 'accepted') installButton.hidden = true;
+      return;
+    }
+    if (isIOS) {
+      window.alert("To install Primax Finance on your iPhone or iPad, open this page in Safari, tap the Share button, choose 'Add to Home Screen', then tap 'Add'.");
+    } else {
+      window.alert("To install Primax Finance, open your browser menu and choose 'Install app' or 'Add to Home Screen'. If the option is unavailable, try opening this site in Chrome or Edge.");
+    }
+  });
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function(){
+      navigator.serviceWorker.register('/sw.js').catch(function(error){
+        console.warn('Primax Finance offline support could not be enabled:', error);
+      });
+    });
+  }
+})();
+</script>
+
 </body></html>
