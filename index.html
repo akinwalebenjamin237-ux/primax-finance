@@ -2344,6 +2344,38 @@ function buildOutstandingFeeRows(){const rows=[];transactions.filter(t=>t.type==
 function renderOutstandingFees(){const body=document.getElementById('outstandingRows');if(!body)return;outstandingFeeRows=buildOutstandingFeeRows();const q=(document.getElementById('outstandingSearch')?.value||'').toLowerCase(),type=document.getElementById('outstandingType')?.value||'all';const list=outstandingFeeRows.filter(x=>(!q||(x.student+' '+x.fee).toLowerCase().includes(q))&&(type==='all'||(type==='tuition'?x.fee.toLowerCase().includes('tuition'):/(hostel|accommodation|bed space)/i.test(x.fee))));const students=new Set(list.map(x=>x.student));document.getElementById('outstandingStudentCount').textContent=students.size;document.getElementById('outstandingTotal').textContent=naira(list.reduce((n,x)=>n+x.due,0));body.innerHTML=list.length?list.map(x=>{const status=x.paid>0?'PART PAYMENT':'UNPAID',cls=x.paid>0?'pending':'out';return `<tr><td><b>${esc(x.student)}</b><br><span class="muted-note">${esc(x.date)}</span></td><td>${esc(x.fee)}</td><td>${naira(x.payable)}</td><td>${naira(x.paid)}</td><td><b>${naira(x.due)}</b></td><td><span class="tag ${cls}">${status}</span></td><td class="secretary-only"><button class="small-btn" type="button" onclick="selectOutstandingFee('${x.key}')">Record payment</button></td></tr>`;}).join(''):'<tr><td colspan="7" class="empty">No students currently have outstanding tuition or hostel fees.</td></tr>';document.querySelectorAll('#outstanding .secretary-only').forEach(el=>el.classList.toggle('hidden-role',currentProfile?.role!=='secretary'));const sel=document.getElementById('feePaymentTarget');if(sel){const prior=sel.value;sel.innerHTML='<option value="">Select a student and fee</option>'+outstandingFeeRows.map(x=>`<option value="${esc(x.key)}">${esc(x.student)} — ${esc(x.fee)} — ${naira(x.due)} outstanding</option>`).join('');if(outstandingFeeRows.some(x=>x.key===prior))sel.value=prior;updateFeePaymentBalance();}}
 function selectOutstandingFee(key){const sel=document.getElementById('feePaymentTarget');if(sel){sel.value=key;updateFeePaymentBalance();document.getElementById('feePaymentPanel')?.scrollIntoView({behavior:'smooth',block:'start'});}}
 function updateFeePaymentBalance(){const key=document.getElementById('feePaymentTarget')?.value;const x=outstandingFeeRows.find(r=>r.key===key);const b=document.getElementById('feePaymentBalance');if(b)b.value=x?naira(x.due):'';const amount=document.getElementById('feePaymentAmount');if(amount&&x)amount.max=x.due;}
+function renderCeoStudents(){
+ const body=document.getElementById('ceoStudentRows');
+ if(!body)return;
+ const q=String(document.getElementById('ceoStudentSearch')?.value||'').trim().toLowerCase();
+ const rows=(ceoStudents||[]).filter(student=>{
+  const hay=[student.registration_number,student.registration_no,student.full_name,student.name,student.phone,student.phone_number,student.programme,student.program,student.registration_status].map(v=>String(v??'')).join(' ').toLowerCase();
+  return !q||hay.includes(q);
+ });
+ if(!rows.length){
+  body.innerHTML='<tr><td colspan="6" class="empty">'+(ceoStudents.length?'No matching students found.':'No student records found.')+'</td></tr>';
+  return;
+ }
+ body.innerHTML=rows.map(student=>{
+  const reg=student.registration_number??student.registration_no??'—';
+  const name=student.full_name??student.name??[student.first_name,student.last_name].filter(Boolean).join(' ')??'—';
+  const phone=student.phone??student.phone_number??'—';
+  const programme=student.programme??student.program??student.course??'—';
+  const status=student.registration_status??(student.registration_complete?'Completed':'Pending');
+  const rawDate=student.created_at??student.registered_at??student.registration_date;
+  const date=rawDate?new Date(rawDate).toLocaleDateString('en-NG',{day:'2-digit',month:'short',year:'numeric'}):'—';
+  return '<tr><td>'+esc(reg)+'</td><td>'+esc(name)+'</td><td>'+esc(phone)+'</td><td>'+esc(programme)+'</td><td>'+esc(status)+'</td><td>'+esc(date)+'</td></tr>';
+ }).join('');
+}
+async function loadCeoStudents(){
+ if(!currentUser||currentProfile?.role!=='ceo')return;
+ const body=document.getElementById('ceoStudentRows');
+ if(body)body.innerHTML='<tr><td colspan="6" class="empty">Loading student records…</td></tr>';
+ const {data,error}=await supabaseClient.from('students').select('*').order('created_at',{ascending:false});
+ if(error)throw error;
+ ceoStudents=data||[];
+ renderCeoStudents();
+}
 async function loadOutstandingFees(){if(!currentUser)return;renderOutstandingFees();}
 document.getElementById('feePaymentTarget')?.addEventListener('change',updateFeePaymentBalance);
 document.getElementById('feePaymentForm')?.addEventListener('submit',async e=>{e.preventDefault();if(currentProfile?.role!=='secretary'){notify('Only the Secretary can record additional payments');return;}const x=outstandingFeeRows.find(r=>r.key===document.getElementById('feePaymentTarget').value);if(!x){notify('Select an outstanding fee first');return;}const amount=Number(document.getElementById('feePaymentAmount').value);if(!(amount>0)||amount>x.due+0.001){notify('Enter an amount not greater than the outstanding balance');return;}const btn=e.target.querySelector('button[type="submit"]');btn.disabled=true;showSaving('Recording the payment and refreshing the outstanding balance.','Saving payment');try{const {error}=await supabaseClient.rpc('record_fee_part_payment',{p_fee_transaction_id:x.transactionId,p_transaction_item_id:x.itemId,p_amount_received:amount,p_payment_method:document.getElementById('feePaymentMethod').value,p_transaction_date:localDateString(),p_payer:document.getElementById('feePaymentPayer').value.trim(),p_note:document.getElementById('feePaymentNote').value.trim()||null});if(error)throw error;e.target.reset();document.getElementById('feePaymentDate').value=localDateString();await loadTransactions();notify('Additional payment recorded; outstanding balance updated');}catch(ex){notify('Payment was not recorded: '+ex.message);}finally{btn.disabled=false;hideSaving();}});
