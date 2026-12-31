@@ -2406,10 +2406,12 @@ document.getElementById('saleForm').addEventListener('submit',async e=>{e.preven
 if(document.getElementById('feePaymentDate'))document.getElementById('feePaymentDate').value=localDateString();await Promise.all([loadInventory(),loadTransactions()]);notify('Sale saved; stock updated automatically');}catch(ex){notify('Sale could not be saved: '+ex.message);}finally{btn.disabled=false;hideSaving();}});
 
 async function refresh(){
- // Prevent duplicate profile/data requests when signInWithPassword and the auth
- // state listener report the same sign-in almost simultaneously.
+ // One owner starts workspace initialisation: login submission or session bootstrap.
+ // SIGNED_IN events do not start a second competing refresh.
  if(refreshPromise)return refreshPromise;
  refreshPromise=(async()=>{
+  if(!currentUser)throw new Error('No authenticated staff session was found. Please sign in again.');
+  document.body.classList.remove('show-landing');
   await loadProfile();
   if(currentProfile.must_change_password){
    document.getElementById('loginScreen').style.display='none';
@@ -2420,9 +2422,19 @@ async function refresh(){
    return;
   }
   document.getElementById('passwordSetupScreen').style.display='none';
+  document.getElementById('passwordResetScreen').style.display='none';
   setSignedInUI();
-  await Promise.all([loadTransactions(),loadInventory(),loadPlannedProjects()]);if(currentProfile?.role==='ceo')await loadCeoStudents();
+  const jobs=[['Transactions',loadTransactions],['Inventory',loadInventory],['Planned expenses',loadPlannedProjects]];
+  if(currentProfile.role==='ceo')jobs.push(['Student records',loadCeoStudents]);
+  const results=await Promise.allSettled(jobs.map(([,run])=>run()));
   updateTransactionTypeFields();
+  const failed=results.map((r,i)=>r.status==='rejected'?jobs[i][0]+': '+(r.reason?.message||'Unable to load'):null).filter(Boolean);
+  if(failed.length){
+   const message='Signed in successfully. Some workspace information could not be loaded: '+failed.join(' | ');
+   document.getElementById('connectionNotice').textContent=message;
+   notify('Signed in; some workspace data needs attention.');
+   console.error('[Primax Finance] Workspace data loading issues:',failed);
+  }
  })();
  try{return await refreshPromise;}finally{refreshPromise=null;}
 }
@@ -2432,342 +2444,32 @@ document.getElementById('loginForm').addEventListener('submit',async e=>{
  err.textContent='';
  if(!configReady()){err.textContent='Supabase is not configured yet. Add your Project URL and Publishable/anon key in the code.';return;}
  btn.disabled=true;btn.textContent='Signing in…';showSaving('Verifying your account and loading your workspace.','Signing in');
- let authenticated=false;
  try{
   const {data,error}=await supabaseClient.auth.signInWithPassword({
    email:document.getElementById('loginEmail').value.trim(),
    password:document.getElementById('loginPassword').value
   });
-  if(error) throw error;
-  authenticated=true;currentUser=data.user;
+  if(error)throw error;
+  if(!data?.user)throw new Error('Supabase did not return an authenticated user. Please try again.');
+  currentUser=data.user;
   await refresh();
   notify('Signed in successfully');
  }catch(ex){
   const message=ex?.message||'Unable to complete sign-in.';
-  // Reveal the sign-in screen when authentication or profile loading fails;
-  // otherwise the fixed landing page hides the error and looks like a redirect.
   document.body.classList.remove('show-landing');
   document.getElementById('loginScreen').style.display='grid';
   console.error('[Primax Finance] Sign-in/workspace initialisation failed:',ex);
-  // Do not destroy a valid Supabase session when profile/data loading fails.
-  // Keep the actual failure visible so the account setup or permission issue can be fixed.
   err.textContent=message;
   const notice=document.getElementById('connectionNotice');
   if(notice)notice.textContent='Sign-in needs attention: '+message;
-  if(authenticated && currentProfile){
-   document.getElementById('loginScreen').style.display='none';
-   setSignedInUI();
-  }else{
-   document.getElementById('loginScreen').style.display='grid';
-  }
+ }finally{
+  btn.disabled=false;btn.textContent='Sign in';hideSaving();
  }
- finally{btn.disabled=false;btn.textContent='Sign in';hideSaving();}
 });
-// First sign-in: replace the temporary credential with a private permanent password.
-document.getElementById('newPasswordForm').addEventListener('submit',async e=>{
- e.preventDefault();const err=document.getElementById('passwordSetupError'),btn=document.getElementById('saveNewPasswordBtn');err.textContent='';
- const password=document.getElementById('newPassword').value,confirm=document.getElementById('confirmNewPassword').value;
- if(password.length<10){err.textContent='Use at least 10 characters.';return;}
- if(password!==confirm){err.textContent='The passwords do not match.';return;}
- btn.disabled=true;btn.textContent='Saving…';
- try{
-  const {error}=await supabaseClient.auth.updateUser({password});if(error)throw error;
-  const {error:flagError}=await supabaseClient.rpc('finance_complete_password_setup');if(flagError)throw new Error('Your password was changed, but the setup confirmation failed. Please contact the administrator. '+flagError.message);
-  currentProfile.must_change_password=false;document.getElementById('passwordSetupScreen').style.display='none';await refresh();notify('Your permanent password has been saved.');
- }catch(ex){err.textContent=ex.message||'Could not save your password.';}
- finally{btn.disabled=false;btn.textContent='Save permanent password';}
-});
-// Forgotten-password flow uses Supabase's email recovery process.
-document.getElementById('forgotPasswordBtn').addEventListener('click',()=>{
- document.getElementById('resetEmail').value=document.getElementById('loginEmail').value.trim();document.getElementById('resetError').textContent='';document.getElementById('passwordResetScreen').style.display='grid';
-});
-document.getElementById('backToLoginBtn').addEventListener('click',()=>document.getElementById('passwordResetScreen').style.display='none');
-document.getElementById('forgotPasswordForm').addEventListener('submit',async e=>{
- e.preventDefault();const err=document.getElementById('resetError'),btn=document.getElementById('sendResetBtn');err.textContent='';btn.disabled=true;btn.textContent='Sending…';
- try{const email=document.getElementById('resetEmail').value.trim();const {error}=await supabaseClient.auth.resetPasswordForEmail(email,{redirectTo:window.location.origin+window.location.pathname});if(error)throw error;err.style.color='#16734a';err.textContent='If this staff email is registered, a password-reset link will be sent. Check the inbox and spam folder.';}
- catch(ex){err.style.color='';err.textContent=ex.message||'Could not send the reset email.';}
- finally{btn.disabled=false;btn.textContent='Send reset link';}
-});
-document.getElementById('logoutBtn').addEventListener('click',async()=>{
- await supabaseClient.auth.signOut();signedOutUI('You have signed out.');
-});
-document.getElementById('txForm').addEventListener('reset',()=>{setTimeout(()=>{receiptDraftItems=[];if(inventoryProducts.length)addReceiptDraftItem();setAutomaticTransactionDate();updateTransactionTypeFields();},0);});
-document.getElementById('txForm').addEventListener('submit',async e=>{
- e.preventDefault();if(!currentUser||currentProfile?.role!=='secretary'){notify('Only the Secretary can record transactions.');return;}
- const submit=e.target.querySelector('button[type="submit"]');submit.disabled=true;submit.textContent='Saving…';showSaving('Saving this transaction to the shared finance database.','Saving transaction');
- try{
-  const date=localDateString(),person=document.getElementById('person').value.trim(),method=document.getElementById('method').value;document.getElementById('date').value=date;
-  if(document.getElementById('type').value==='Income'){
-   const chosen=receiptDraftItems.filter(it=>it.productId);if(!chosen.length)throw new Error('Add at least one product or service');
-   const tuitionCount=chosen.filter(it=>inventoryProducts.find(p=>p.id===it.productId)?.name.toLowerCase().includes('tuition')).length;if(tuitionCount>1)throw new Error('Tuition can only be added once to a receipt');
-   const items=chosen.map(it=>({product_id:it.productId,quantity:Number(it.quantity)}));const amount=Number(document.getElementById('multiAmountReceived').value);if(!Number.isFinite(amount)||amount<0)throw new Error('Enter a valid amount received');
-   const {data,error}=await supabaseClient.rpc('record_multi_item_transaction',{p_items:items,p_amount_received:amount,p_payment_method:method,p_transaction_date:date,p_payer:person,p_note:document.getElementById('multiDescription').value.trim()});if(error)throw error;
-   await Promise.all([loadTransactions(),loadInventory()]);e.target.reset();showView('dashboard');notify('Combined transaction saved. You can print its receipt from your transaction history.');
-  }else{
-   const amount=Number(document.getElementById('amount').value);if(!amount||amount<=0)throw new Error('Enter a valid expense amount');const description=(person?'[Recipient: '+person+'] ':'')+document.getElementById('description').value.trim();
-   const payload={transaction_type:'expense',transaction_date:date,category:document.getElementById('category').value,amount,amount_due:null,description:description||null,payment_method:method,recorded_by:currentUser.id,planned_expense_id:document.getElementById('expenseProject').value||null};const {error}=await supabaseClient.from('transactions').insert(payload);if(error)throw error;await loadTransactions();e.target.reset();showView('dashboard');notify('Expense saved to the shared database');
-  }
- }catch(ex){notify('Could not save transaction: '+ex.message);}finally{submit.disabled=false;submit.textContent='Record transaction';hideSaving();}
-});
-function rows(list,withRecorder=false){
- if(!list.length)return `<tr><td colspan="${withRecorder?7:5}" class="empty">No transactions recorded yet.</td></tr>`;
- return list.map(x=>{const project=plannedProjects.find(p=>p.id===x.plannedExpenseId);return `<tr><td>${esc(x.date)}</td><td><b>${esc(x.person||x.description||x.category)}</b>${x.description&&x.person?`<br><span style="color:#8992a5">${esc(x.description)}</span>`:''}${project?`<br><span class="muted-note">Project: ${esc(project.name)}</span>`:''}</td><td>${esc(x.category)}</td>${withRecorder?`<td>${esc(x.recorder)}</td>`:''}<td><span class="tag ${x.type==='Expense'?'out':''}">${x.type}</span></td><td style="font-weight:700">${naira(x.amount)}</td>${withRecorder?`<td>${x.type==='Income'?`<button class="small-btn" type="button" onclick="printReceipt('${x.id}')">Print receipt</button>`:'—'}</td>`:''}</tr>`;}).join('');
-}
-function printReceipt(id){const x=transactions.find(t=>t.id===id);if(!x){notify('Receipt details could not be found');return;}if(x.type!=='Income'){notify('Receipts are available for income payments');return;}const receiptNo=x.reference||('PRX-'+String(x.id||'').replace(/-/g,'').slice(0,10).toUpperCase());const paidAt=new Date((x.date||'')+'T00:00:00').toLocaleDateString('en-NG',{day:'2-digit',month:'long',year:'numeric'});const safe=v=>esc(v||'—');const items=x.items?.length?x.items:[{item_name:x.category,category:x.category,quantity:1,unit_price:x.totalPayable,line_total:x.totalPayable}];const itemRows=items.map(it=>{const payable=Number(it.line_total||0),paid=Number(it.amount_received ?? (items.length===1 ? x.amount : 0)),balance=Math.max(0,payable-paid);return `<tr><td>${safe(formatCatalogueName(it.item_name))}${isMonthlyPayment(it.item_name)?' <small style="color:#244b9b;font-weight:bold">(Monthly payment)</small>':''}</td><td style="text-align:center">${Number(it.quantity||1)}</td><td style="text-align:right">${naira(it.unit_price)}</td><td style="text-align:right">${naira(payable)}</td><td style="text-align:right">${naira(paid)}</td><td style="text-align:right">${naira(balance)}</td></tr>`;}).join('');const win=window.open('','_blank','width=760,height=850');if(!win){notify('Allow pop-ups to print the receipt');return;}win.document.write(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Receipt ${safe(receiptNo)}</title><style>*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#111936;margin:0;padding:30px;background:#f4f6fb}.receipt{max-width:700px;margin:auto;background:#fff;padding:36px;border:1px solid #e5e8f0;border-radius:14px}.head{text-align:center;border-bottom:2px solid #061A66;padding-bottom:20px}.head img{width:58px;height:58px;object-fit:contain}.head h1{font-size:24px;letter-spacing:1.5px;margin:8px 0 3px;color:#061A66}.head p{margin:0;color:#68718a;font-size:12px}.paid{display:inline-block;margin-top:15px;padding:7px 16px;background:#e9f8ef;color:#137343;border-radius:30px;font-weight:bold;font-size:12px}.meta{display:flex;justify-content:space-between;gap:18px;margin:23px 0}.meta div{font-size:13px;line-height:1.9}.meta b{display:block;color:#68718a;font-size:10px;text-transform:uppercase;letter-spacing:.7px}table{width:100%;border-collapse:collapse;margin:15px 0 22px}th,td{padding:12px 8px;border-bottom:1px solid #e7eaf1;text-align:left;font-size:12px}th{color:#68718a;font-size:10px;text-transform:uppercase}.total{background:#f4f6fb;padding:16px;border-radius:9px}.total div{display:flex;justify-content:space-between;padding:6px 0}.total strong{font-size:20px;color:#061A66}.ceo-signature{width:190px;margin:30px auto 0;text-align:center;color:#111936}.signature-image{height:66px;display:flex;align-items:flex-end;justify-content:center}.signature-image img{max-width:175px;max-height:62px;object-fit:contain}.signature-line{border-top:1px solid #9aa3b6;margin:2px 8px 5px}.ceo-signature strong,.ceo-signature small{display:block}.ceo-signature strong{font-size:12px}.ceo-signature small{font-size:10px;color:#68718a}.foot{text-align:center;color:#68718a;font-size:11px;margin-top:26px;line-height:1.7}.actions{text-align:center;margin:20px auto}.actions button{background:#061A66;color:white;border:0;border-radius:8px;padding:12px 22px;font-weight:bold;cursor:pointer}@media print{body{padding:0;background:#fff}.receipt{border:0;border-radius:0;max-width:none;padding:16px}.actions{display:none}}</style></head><body><main class="receipt"><header class="head"><img src="${PRIMAX_LOGO_DATA_URI}" alt="Primax logo"><h1>PRIMAX PREVARSITY</h1><p>Intelligence and Character</p><span class="paid">PAYMENT RECEIPT</span></header><section class="meta"><div><b>Receipt number</b>${safe(receiptNo)}<br><b>Payment date</b>${safe(paidAt)}</div><div><b>Received from</b>${safe(x.person)}<br><b>Received by</b>Primax Prevarsity<br><b>Payment method</b>${safe(x.method)}</div></section><table><thead><tr><th>Item</th><th style="text-align:center">Qty</th><th style="text-align:right">Unit price</th><th style="text-align:right">Fee total</th><th style="text-align:right">Paid now</th><th style="text-align:right">Balance</th></tr></thead><tbody>${itemRows}</tbody></table><section class="total"><div><span>Total payable</span><b>${naira(x.totalPayable)}</b></div><div><span>Amount received</span><b>${naira(x.amount)}</b></div><div style="border-top:1px solid #dfe4ef;margin-top:5px;padding-top:12px"><span>Outstanding balance</span><strong>${naira(x.amountDue)}</strong></div></section><section class="ceo-signature"><div class="signature-image"><img src="https://i.postimg.cc/J43yf5B9/Navy-Blue-Handwritten-Signature-on-White-removebg-preview.png" alt="CEO signature"></div><div class="signature-line"></div><strong>CEO</strong><small>Primax Prevarsity</small></section><footer class="foot">Thank you for your payment.<br>This is an official payment receipt from PRIMAX PREVARSITY.</footer></main><div class="actions"><button onclick="window.print()">Print receipt</button></div></body></html>`);win.document.close();}
-
-async function prepareStudentFeeForm(){
- const date=document.getElementById('studentFeeDate');if(date)date.value=localDateString();
- await loadInventory();populateStudentAccommodationOptions();const regProduct=inventoryProducts.find(p=>(p.name||'').trim().toUpperCase()==='REGISTRATION FEE');if(regProduct)document.getElementById('registrationFeePrice').textContent=naira(regProduct.price);updateStudentPaymentForm();
-}
-function findTuitionProduct(programme,session){
- const wanted=String(programme||'').trim().toUpperCase()+' '+String(session||'').trim().toUpperCase()+' TUITION';
- return inventoryProducts.find(p=>(p.name||'').trim().toUpperCase()===wanted&&(p.category||'').trim().toLowerCase()==='tuition'&&p.is_active!==false&&!p.track_stock);
-}
-function populateStudentAccommodationOptions(){
- const sel=document.getElementById('studentAccommodationProduct');if(!sel)return;
- const prior=sel.value;const list=inventoryProducts.filter(p=>{const n=(p.name||'').toLowerCase(),c=(p.category||'').toLowerCase();return !p.track_stock&&(c==='accommodation'||c==='hostel'||c==='bed space'||n.includes('accommodation')||n.includes('hostel')||n.includes('bed space')||n.includes('bedspace'));});
- sel.innerHTML='<option value="">Choose hostel / bed-space fee</option>'+list.map(p=>`<option value="${p.id}" data-price="${Number(p.price)||0}">${esc(formatCatalogueName(p.name))} — ${naira(p.price)}</option>`).join('');
- if(list.some(p=>p.id===prior))sel.value=prior;
-}
-function updateStudentPaymentSummary(){
- const category=document.getElementById('studentCategory')?.value,newStudent=category==='new';
- const regProduct=inventoryProducts.find(p=>(p.name||'').trim().toUpperCase()==='REGISTRATION FEE'&&(p.category||'').trim().toLowerCase()==='registration fee');
- const regPayable=newStudent?Number(regProduct?.price||5000):0,regPaid=regPayable;
- const tuitionEnabled=document.getElementById('studentTuitionEnabled')?.checked,tuitionProduct=findTuitionProduct(document.getElementById('studentProgramme')?.value,document.getElementById('studentTuitionSession')?.value);
- const tuitionMonths=Math.max(1,Math.min(24,Number(document.getElementById('studentTuitionMonths')?.value||1)));
- const tuitionPayable=tuitionEnabled?Number(tuitionProduct?.price||0)*tuitionMonths:0,tuitionPaid=tuitionEnabled?Number(document.getElementById('studentTuitionAmount')?.value||0):0;
- const accommodationEnabled=document.getElementById('studentAccommodationEnabled')?.checked,accommodationProduct=inventoryProducts.find(p=>p.id===document.getElementById('studentAccommodationProduct')?.value);
- const accommodationPayable=accommodationEnabled?Number(accommodationProduct?.price||0):0,accommodationPaid=accommodationEnabled?Number(document.getElementById('studentAccommodationAmount')?.value||0):0;
- const payable=regPayable+tuitionPayable+accommodationPayable,received=regPaid+tuitionPaid+accommodationPaid,due=Math.max(0,payable-received);
- const row=(name,fee,paid)=>`<div class="fee-summary-row"><span>${name}</span><small>Fee: ${naira(fee)} · Paid now: ${naira(paid)} · Balance: ${naira(Math.max(0,fee-paid))}</small></div>`;
- const host=document.getElementById('studentPaymentSummary');if(host)host.innerHTML=(newStudent?row('Registration / Form Fee',regPayable,regPaid):'')+row('Tuition',tuitionPayable,tuitionPaid)+row('Accommodation',accommodationPayable,accommodationPaid)+`<div class="summary-total"><span>Total payable: ${naira(payable)}<br><small>Total received now: ${naira(received)} · Outstanding: ${naira(due)}</small></span><strong>${naira(received)}</strong></div>`;
-}
-function updateStudentTuitionPrice(){
- const programme=document.getElementById('studentProgramme')?.value,session=document.getElementById('studentTuitionSession')?.value,sessionField=document.getElementById('studentTuitionSessionField'),product=findTuitionProduct(programme,session),price=document.getElementById('studentTuitionPrice'),amount=document.getElementById('studentTuitionAmount'),monthsInput=document.getElementById('studentTuitionMonths');
- if(sessionField)sessionField.style.display=programme?'':'none';
- const expectedMonthly=session==='MORNING'?20000:session==='EVENING'?15000:0,productPrice=Number(product?.price||0),priceMatches=!!product&&productPrice===expectedMonthly;
- const months=Math.max(1,Math.min(24,Number(monthsInput?.value||1))),planTotal=priceMatches?expectedMonthly*months:0;
- if(price)price.value=priceMatches?`${naira(expectedMonthly)} / month · ${naira(planTotal)} for ${months} month${months===1?'':'s'}`:product?`Catalogue price must be ${naira(expectedMonthly)} / month`:'Choose a programme and session';
- if(amount){amount.max=priceMatches?planTotal:'';if(priceMatches)amount.value=planTotal.toFixed(2);else amount.value='';}
- const desc=document.getElementById('tuitionDescription');if(desc)desc.textContent=priceMatches?`${programme} ${session.toLowerCase()} tuition · ${naira(expectedMonthly)} monthly. Pay for 1–24 months; part-payment is allowed and the balance is due within 8 days.`:product?`Update the ${programme} ${session} TUITION catalogue price to ${naira(expectedMonthly)} before recording payment.`:'Choose a programme, then select Morning or Evening.';
- updateStudentPaymentSummary();
-}
-function updateStudentPaymentForm(){
- const category=document.getElementById('studentCategory')?.value,newStudent=category==='new',registered=category==='registered';
- document.getElementById('registeredStudentLookup').style.display=registered?'block':'none';
- document.getElementById('newStudentFields').style.display=newStudent?'block':'none';
- document.getElementById('studentResolvedName').style.display=registered&&resolvedFeeStudent?'block':'none';
- document.getElementById('studentProgrammeField').style.display=(newStudent||registered)?'block':'none';
- document.getElementById('studentProgramme').required=newStudent||registered;
- document.getElementById('newStudentRegistrationFee').style.display=newStudent?'block':'none';
- document.getElementById('studentTuitionSection').style.display=(newStudent||registered)?'block':'none';
- document.getElementById('studentAccommodationSection').style.display=(newStudent||registered)?'block':'none';
- document.getElementById('studentPaymentSummaryPanel').style.display=(newStudent||registered)?'block':'none';
- document.getElementById('studentTuitionEnabled').checked=true;
- document.getElementById('tuitionPaymentFields').style.display='';
- document.getElementById('studentAccommodationEnabled').checked=false;
- document.getElementById('accommodationPaymentFields').style.display='none';
- document.getElementById('studentAccommodationAmount').value='';
- document.getElementById('studentTuitionAmount').value='';
- document.getElementById('studentTuitionMonths').value='1';
- document.getElementById('studentTuitionSession').value='';document.getElementById('studentTuitionSessionField').style.display='none';
- updateStudentTuitionPrice();updateStudentPaymentSummary();
-}
-document.getElementById('studentCategory')?.addEventListener('change',()=>{
- resolvedFeeStudent=null;document.getElementById('studentRegNumber').value='';document.getElementById('studentLookupStatus').textContent='Enter the registration number to retrieve the student’s details.';
- document.getElementById('studentResolvedNameInput').value='';document.getElementById('registeredProfileCompletion').style.display='none';document.getElementById('studentProgramme').value='';updateStudentPaymentForm();
-});
-document.getElementById('studentProgramme')?.addEventListener('change',updateStudentTuitionPrice);
-document.getElementById('studentTuitionSession')?.addEventListener('change',updateStudentTuitionPrice);
-document.getElementById('studentTuitionMonths')?.addEventListener('input',updateStudentTuitionPrice);
-document.getElementById('studentTuitionEnabled')?.addEventListener('change',()=>{document.getElementById('tuitionPaymentFields').style.display=document.getElementById('studentTuitionEnabled').checked?'':'none';updateStudentPaymentSummary();});
-document.getElementById('studentAccommodationEnabled')?.addEventListener('change',()=>{const on=document.getElementById('studentAccommodationEnabled').checked;document.getElementById('accommodationPaymentFields').style.display=on?'':'none';if(on&&!document.getElementById('studentAccommodationProduct').value){const first=document.querySelector('#studentAccommodationProduct option:nth-child(2)');if(first){document.getElementById('studentAccommodationProduct').value=first.value;document.getElementById('studentAccommodationAmount').value=first.dataset.price||'';}}updateStudentPaymentSummary();});
-document.getElementById('studentAccommodationProduct')?.addEventListener('change',e=>{const option=e.target.selectedOptions[0];document.getElementById('studentAccommodationAmount').value=option?.dataset?.price||'';document.getElementById('studentAccommodationAmount').max=option?.dataset?.price||'';updateStudentPaymentSummary();});
-['studentTuitionAmount','studentAccommodationAmount'].forEach(id=>document.getElementById(id)?.addEventListener('input',updateStudentPaymentSummary));
-function setProfileField(id,value){const el=document.getElementById(id);if(!el)return;el.value=value||'';el.readOnly=!!(value&&String(value).trim());el.disabled=!!(value&&String(value).trim());}
-function populateRegisteredProfile(data){
- const fields=[['profilePhone',data.phone],['profileGuardianName',data.guardian_name],['profileGuardianPhone',data.guardian_phone],['profileDob',data.date_of_birth],['profileGender',data.gender],['profileEmail',data.email],['profilePreviousSchool',data.previous_school],['profileAddress',data.residential_address]];
- fields.forEach(([id,value])=>setProfileField(id,value));
- const missing=fields.some(([id,value])=>!String(value||'').trim());
- document.getElementById('registeredProfileCompletion').style.display=missing?'block':'none';
- document.getElementById('profileCompletionStatus').textContent=missing?'Missing details will be completed in the Student Portal after payment succeeds.':'Student profile is complete. Existing details are protected.';
-}
-let studentLookupTimer=null;
-document.getElementById('studentRegNumber')?.addEventListener('input',()=>{
- clearTimeout(studentLookupTimer);resolvedFeeStudent=null;document.getElementById('studentResolvedName').style.display='none';document.getElementById('studentResolvedNameInput').value='';
- const value=document.getElementById('studentRegNumber').value.trim();if(!value){document.getElementById('studentLookupStatus').textContent='Enter the registration number to retrieve the student’s details.';return;}
- document.getElementById('studentLookupStatus').textContent='Checking registration number…';
- studentLookupTimer=setTimeout(async()=>{try{const {data,error}=await supabaseClient.rpc('finance_find_student_by_registration',{p_registration_number:value});if(error)throw error;if(!data?.found){document.getElementById('studentLookupStatus').textContent=data?.message||'Student not found.';return;}resolvedFeeStudent=data;document.getElementById('studentResolvedNameInput').value=data.full_name;document.getElementById('studentResolvedName').style.display='block';const existingClass=String(data.programme||data.student_class||'').toUpperCase();if(['JAMB','WAEC','NECO','NECO GCE','WAEC GCE'].includes(existingClass))document.getElementById('studentProgramme').value=existingClass;populateRegisteredProfile(data);document.getElementById('studentLookupStatus').textContent='Student record verified. Review any missing details below.';updateStudentTuitionPrice();}catch(ex){document.getElementById('studentLookupStatus').textContent='Could not verify student: '+ex.message;}},350);
-});
-document.getElementById('studentFeeForm')?.addEventListener('submit',async e=>{
- e.preventDefault();if(currentProfile?.role!=='secretary'){notify('Only the Secretary can process student payments');return;}
- const category=document.getElementById('studentCategory').value,programme=document.getElementById('studentProgramme').value,tuitionSession=document.getElementById('studentTuitionSession').value;
-  let shouldContinueRegistration=category==='new';
- if(!category||!programme){notify('Choose the student category and programme');return;}
- if(document.getElementById('studentTuitionEnabled').checked&&!tuitionSession){notify('Choose Morning or Evening for the tuition payment');return;}
- if(category==='registered'&&!resolvedFeeStudent){notify('Enter a valid registration number and wait for the student details to appear');return;}
- if(category==='new'&&!document.getElementById('newStudentFullName').value.trim()){notify('Enter the new student’s full name');return;}
- const items=[];
- if(document.getElementById('studentTuitionEnabled').checked){const product=findTuitionProduct(programme,tuitionSession),amount=Number(document.getElementById('studentTuitionAmount').value);if(!product){notify(`The ${programme} ${tuitionSession} TUITION product is missing. Add it in Products & Services with the correct monthly fee.`);return;}const expectedMonthly=tuitionSession==='MORNING'?20000:15000;if(Number(product.price)!==expectedMonthly){notify(`Update ${programme} ${tuitionSession} TUITION in Products & Services to ${naira(expectedMonthly)} per month before collecting payment.`);return;}const months=Math.max(1,Math.min(24,Number(document.getElementById('studentTuitionMonths').value||1))),tuitionTotal=Number(product.price)*months;if(!Number.isInteger(months)||months<1||months>24){notify('Choose between 1 and 24 tuition months');return;}if(!(amount>0)||amount>tuitionTotal){notify(`Enter an amount greater than zero and not above ${naira(tuitionTotal)} for ${months} month(s)`);return;}items.push({fee_type:'Tuition',product_id:product.id,quantity:months,amount_received:amount});}
- if(document.getElementById('studentAccommodationEnabled').checked){const product=inventoryProducts.find(p=>p.id===document.getElementById('studentAccommodationProduct').value),amount=Number(document.getElementById('studentAccommodationAmount').value);if(!product){notify('Choose an accommodation option');return;}if(!(amount>0)||amount>Number(product.price)){notify('Enter an accommodation payment greater than zero and not above the selected accommodation fee');return;}items.push({fee_type:'Accommodation',product_id:product.id,amount_received:amount});}
- if(category==='registered'&&!items.length){notify('Select tuition, accommodation or both to record a payment');return;}
- if(category==='registered'&&isStudentRegistrationIncomplete(resolvedFeeStudent)&&items.some(item=>item.fee_type==='Tuition'))shouldContinueRegistration=true;
- const registrationPopup=shouldContinueRegistration?window.open('about:blank','_blank'):null;
- const btn=e.target.querySelector('button[type="submit"]');btn.disabled=true;showSaving('Recording the selected student fees in one transaction.','Processing student payment');
- try{const {data,error}=await supabaseClient.rpc('finance_record_student_payment_bundle',{p_student_type:category,p_student_id:resolvedFeeStudent?.student_id||null,p_full_name:document.getElementById('newStudentFullName').value.trim(),p_phone:document.getElementById('newStudentPhone').value.trim(),p_programme:programme,p_items:items,p_payment_method:document.getElementById('studentFeeMethod').value,p_transaction_date:localDateString(),p_note:document.getElementById('studentFeeNote').value.trim()||null});if(error)throw error;
- const paymentDate=data.payment_date||localDateString(),expiryDate=data.payment_expires_on||null;
- await Promise.all([loadTransactions(),loadInventory()]);
- notify(`${data.student_name} — ${data.registration_number}. Payment recorded.${expiryDate?` Tuition expires ${formatDateForDisplay(expiryDate)}.`: ' Tuition balance is pending settlement within 8 days.'}`);
- if(shouldContinueRegistration&&data.registration_number){
-  const portalContext={registration_number:data.registration_number,student_id:data.student_id||resolvedFeeStudent?.student_id||null,full_name:data.student_name||resolvedFeeStudent?.full_name||document.getElementById('newStudentFullName').value.trim(),phone:resolvedFeeStudent?.phone||document.getElementById('newStudentPhone').value.trim(),programme:programme,amount_received:data.amount_received||0,payment_date:paymentDate,payment_expires_on:expiryDate,student_profile:resolvedFeeStudent?{phone:resolvedFeeStudent.phone,guardian_name:resolvedFeeStudent.guardian_name,guardian_phone:resolvedFeeStudent.guardian_phone,date_of_birth:resolvedFeeStudent.date_of_birth,gender:resolvedFeeStudent.gender,email:resolvedFeeStudent.email,residential_address:resolvedFeeStudent.residential_address}:null};
-  openStudentRegistrationTab(portalContext,registrationPopup);
- }else if(registrationPopup){registrationPopup.close();}
- alert(`${category==='new'?'Payment recorded for new student.':'Payment recorded for '+data.student_name+'.'}
-Registration number: ${data.registration_number}
-Payment date: ${formatDateForDisplay(paymentDate)}
-Class payment expires: ${formatDateForDisplay(expiryDate)}
-Total received: ${naira(data.amount_received)}`);
- e.target.reset();resolvedFeeStudent=null;document.getElementById('registeredStudentLookup').style.display='none';document.getElementById('newStudentFields').style.display='none';document.getElementById('studentResolvedName').style.display='none';document.getElementById('registeredProfileCompletion').style.display='none';document.getElementById('studentProgrammeField').style.display='none';document.getElementById('studentFeeDate').value=localDateString();updateStudentPaymentForm();
- }catch(ex){if(registrationPopup){try{registrationPopup.close();}catch(_){}}notify('Student payment failed: '+ex.message);}finally{btn.disabled=false;hideSaving();}
-});
-async function loadCeoStudents(){if(currentProfile?.role!=='ceo')return;const {data,error}=await supabaseClient.rpc('finance_ceo_list_students');if(error)throw error;ceoStudents=data||[];renderCeoStudents();}
-function renderCeoStudents(){const body=document.getElementById('ceoStudentRows');if(!body)return;const q=(document.getElementById('ceoStudentSearch')?.value||'').toLowerCase();const list=ceoStudents.filter(s=>[s.full_name,s.registration_number,s.phone,s.programme].join(' ').toLowerCase().includes(q));body.innerHTML=list.length?list.map(s=>`<tr><td><b>${esc(s.registration_number||'Pending')}</b></td><td>${esc(s.full_name)}</td><td>${esc(s.phone||'—')}</td><td>${esc(s.programme||'—')}</td><td><span class="tag ${s.registration_status==='approved'?'':'pending'}">${esc((s.registration_status||'awaiting_details').replaceAll('_',' ').toUpperCase())}</span></td><td>${s.created_at?new Date(s.created_at).toLocaleDateString('en-NG'):'—'}</td></tr>`).join(''):'<tr><td colspan="6" class="empty">No student records match this search.</td></tr>';}
-function renderInventoryReconciliation(){
- const body=document.getElementById('inventoryReconciliationRows');if(!body||currentProfile?.role!=='ceo')return;
- const tracked=inventoryProducts.filter(p=>p.track_stock);
- body.innerHTML=tracked.length?tracked.map(p=>{
-  const moves=stockMovements.filter(m=>m.product_id===p.id);const sales=inventorySales.filter(s=>s.product_id===p.id);
-  const opening=moves.filter(m=>m.movement_type==='opening').reduce((n,m)=>n+Number(m.quantity_change||0),0);
-  const adjustments=moves.filter(m=>m.movement_type==='adjustment').reduce((n,m)=>n+Number(m.quantity_change||0),0);
-  const movedSold=Math.abs(moves.filter(m=>m.movement_type==='sale').reduce((n,m)=>n+Number(m.quantity_change||0),0));
-  const sold=sales.reduce((n,x)=>n+Number(x.quantity||0),0);const gross=sales.reduce((n,x)=>n+Number(x.total_value||0),0);
-  const expected=opening+adjustments-movedSold,actual=Number(p.stock_quantity||0);
-  const movementOK=expected===actual,unitsOK=sold===movedSold;
-  const revenueExpected=sales.reduce((n,x)=>n+Number(x.quantity||0)*Number(x.unit_price||0),0);
-  const revenueOK=Math.abs(gross-revenueExpected)<0.01;
-  const ok=movementOK&&unitsOK&&revenueOK;
-  return `<tr><td><b>${esc(formatCatalogueName(p.name))}</b></td><td>${opening}</td><td>${adjustments>0?'+':''}${adjustments}</td><td>${sold}</td><td>${expected}</td><td>${actual}</td><td><b>${naira(gross)}</b></td><td><span class="tag ${ok?'':'out'}">${ok?'MATCH':'CHECK RECORDS'}</span>${!unitsOK?'<br><small>Sales and stock movement differ</small>':''}${!movementOK?'<br><small>Expected and actual stock differ</small>':''}${!revenueOK?'<br><small>Revenue calculation differs</small>':''}</td></tr>`;
- }).join(''):'<tr><td colspan="8" class="empty">No physical stock products to reconcile yet.</td></tr>';
-}
-
-function populateTransactionFilters(){
- const monthSelect=document.getElementById('filterTxMonth'),itemSelect=document.getElementById('filterTxItem');
- if(!monthSelect||!itemSelect)return;
- const oldMonth=monthSelect.value||'all',oldItem=itemSelect.value||'all';
- const months=[...new Set(transactions.map(x=>(x.date||'').slice(0,7)).filter(x=>/^\d{4}-\d{2}$/.test(x)))].sort().reverse();
- monthSelect.innerHTML='<option value="all">All months</option>'+months.map(m=>{const [y,mo]=m.split('-');const label=new Date(Number(y),Number(mo)-1,1).toLocaleDateString('en-NG',{month:'long',year:'numeric'});return `<option value="${m}">${label}</option>`;}).join('');
- if(months.includes(oldMonth))monthSelect.value=oldMonth;
- const items=[...new Set(transactions.flatMap(x=>(x.items||[]).map(i=>i.item_name).filter(Boolean)).concat(transactions.filter(x=>!x.items?.length&&x.type==='Income').map(x=>x.category).filter(Boolean)))].sort((a,b)=>a.localeCompare(b));
- itemSelect.innerHTML='<option value="all">All items</option>'+items.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('');
- if(items.includes(oldItem))itemSelect.value=oldItem;
-}
-function renderTransactions(){
- populateTransactionFilters();
- const q=(document.getElementById('searchTx')?.value||'').toLowerCase(),f=document.getElementById('filterTx')?.value||'all',month=document.getElementById('filterTxMonth')?.value||'all',item=document.getElementById('filterTxItem')?.value||'all',staff=document.getElementById('filterTxStaff')?.value||'all';
- const list=transactions.filter(x=>{
-  const textMatch=[x.person,x.description,x.category,x.recorder].join(' ').toLowerCase().includes(q);
-  const monthMatch=month==='all'||(x.date||'').slice(0,7)===month;
-  const itemMatch=item==='all'||(x.items?.length?x.items.some(i=>i.item_name===item):x.category===item);
-  const staffMatch=currentProfile?.role!=='ceo'||staff==='all'||x.recordedBy===staff;
-  return (f==='all'||x.type===f)&&textMatch&&monthMatch&&itemMatch&&staffMatch;
- });
- document.getElementById('allRows').innerHTML=rows(list,true);
-}
-function renderSecretaryDashboard(){
- const body=document.getElementById('secretaryDashboardRows');if(!body)return;
- const mine=transactions.filter(x=>x.recordedBy===currentUser?.id);
- body.innerHTML=mine.length?mine.map(x=>`<tr><td>${esc(x.date)}</td><td><b>${esc(x.person||'—')}</b></td><td>${esc(x.category)}</td><td><span class="tag ${x.type==='Expense'?'out':''}">${x.type}</span></td><td><b>${naira(x.amount)}</b></td><td>${x.type==='Income'?`<button class="small-btn" type="button" onclick="printReceipt('${x.id}')">Print receipt</button>`:'—'}</td></tr>`).join(''):'<tr><td colspan="6" class="empty">Your recorded transactions will appear here.</td></tr>';
-}
-function renderCategoryDetail(){
- const filter=document.getElementById('reportCategoryFilter');if(!filter)return;
- const detailRows=[];getReportTransactions().filter(x=>x.type==='Income').forEach(x=>{if(x.items?.length){x.items.forEach(it=>detailRows.push({date:x.date,person:x.person,category:it.category,item:it.item_name,received:Number(it.amount_received||0),payable:Number(it.line_total||0),outstanding:Math.max(0,Number(it.line_total||0)-Number(it.amount_received||0)),method:x.method}));}else{detailRows.push({date:x.date,person:x.person,category:x.category,item:x.category,received:x.amount,payable:x.totalPayable,outstanding:x.amountDue,method:x.method});}});
- // Populate the report selector from the full active product/service catalogue,
- // not only from items that already have transactions. This lets the CEO select
- // any configured fee or product and see zero activity until payments exist.
- // Keep this selector as a plain, live list of every product and service.
- // It is rebuilt whenever the catalogue/report refreshes, so newly added items
- // automatically become available here even before their first payment.
- const products=[...new Set([...inventoryProducts.filter(p=>p.is_active!==false).map(p=>p.name),...detailRows.map(x=>x.item)].filter(Boolean))].sort((a,b)=>a.localeCompare(b));
- const selected=filter.value||'all';
- filter.innerHTML='<option value="all">All products & services</option>'
-   +products.map(n=>`<option value="item::${esc(n)}">${esc(n)}</option>`).join('');
- const valid=products.map(n=>'item::'+n);filter.value=valid.includes(selected)?selected:'all';
- const list=detailRows.filter(x=>filter.value==='all'||x.item===filter.value.slice(6));
- const received=list.reduce((a,x)=>a+x.received,0),payable=list.reduce((a,x)=>a+x.payable,0),outstanding=list.reduce((a,x)=>a+x.outstanding,0);
- document.getElementById('detailReceived').textContent=naira(received);document.getElementById('detailPayable').textContent=naira(payable);document.getElementById('detailOutstanding').textContent=naira(outstanding);document.getElementById('detailPayers').textContent=String(new Set(list.map(x=>x.person).filter(Boolean)).size);
- const body=document.getElementById('categoryDetailRows');body.innerHTML=list.length?list.map(x=>{const status=x.outstanding<=0?'PAID':x.received>0?'PART PAYMENT':'UNPAID';const cls=status==='PAID'?'paid':status==='PART PAYMENT'?'pending':'out';return `<tr><td>${esc(x.date)}</td><td>${esc(x.person||'—')}</td><td><b>${esc(x.item)}</b><br><span class="muted-note">${esc(x.category)}</span></td><td><b>${naira(x.received)}</b></td><td>${naira(x.payable)}</td><td>${naira(x.outstanding)}</td><td><span class="tag ${cls}">${status}</span></td><td>${esc(x.method||'—')}</td></tr>`;}).join(''):'<tr><td colspan="8" class="empty">No income records found for this selection.</td></tr>';
-}
-function renderProfitTrend(){
- const host=document.getElementById('profitTrend');if(!host)return;
- const now=new Date();const months=[];
- for(let i=11;i>=0;i--){const d=new Date(now.getFullYear(),now.getMonth()-i,1);const key=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;months.push({key,label:d.toLocaleDateString('en-NG',{month:'short'}),year:String(d.getFullYear()).slice(-2),income:0,expenses:0,net:0});}
- const byKey=new Map(months.map(m=>[m.key,m]));
- transactions.forEach(t=>{const key=String(t.date||'').slice(0,7),m=byKey.get(key);if(!m)return;if(t.type==='Income')m.income+=Number(t.amount||0);else if(t.type==='Expense')m.expenses+=Number(t.amount||0);});
- months.forEach(m=>m.net=m.income-m.expenses);
- const max=Math.max(1,...months.map(m=>Math.abs(m.net)));
- host.innerHTML=months.map((m,i)=>{const height=Math.max(2,Math.abs(m.net)/max*112);const positive=m.net>=0;const previous=i?months[i-1].net:null;let change='—',changeClass='';if(previous!==null){if(previous===0)change=m.net===0?'0%':'New';else{const pct=((m.net-previous)/Math.abs(previous))*100;change=(pct>0?'+':'')+Math.round(pct)+'%';changeClass=pct>0?'up':pct<0?'down':'';}}const amount=(m.net<0?'-':'')+naira(Math.abs(m.net));return `<div class="profit-month" title="${m.label} 20${m.year}: income ${naira(m.income)}, expenses ${naira(m.expenses)}, net ${amount}"><div class="profit-value">${amount}</div><div class="profit-track"><div class="profit-bar ${positive?'':'loss'}" style="height:${height}px" aria-label="${positive?'Net gain':'Net loss'} ${amount}"></div></div><div class="profit-month-label">${m.label} '${m.year}</div><div class="profit-change ${changeClass}">${change}</div></div>`;}).join('');
- const current=months[months.length-1],previous=months[months.length-2];const diff=current.net-previous.net;const direction=diff>0?'higher':diff<0?'lower':'unchanged';
- document.getElementById('profitTrendSummary').textContent=`This month: ${naira(current.net)} net ${current.net>=0?'gain':'loss'}; ${naira(Math.abs(diff))} ${direction} than last month.`;
-}
-
-function renderAll(){
- const income=transactions.filter(x=>x.type==='Income').reduce((s,x)=>s+x.amount,0);
- const expense=transactions.filter(x=>x.type==='Expense').reduce((s,x)=>s+x.amount,0);
- document.getElementById('incomeTotal').textContent=naira(income);
- document.getElementById('expenseTotal').textContent=naira(expense);
- document.getElementById('balanceTotal').textContent=naira(income-expense);
- document.getElementById('countTotal').textContent=transactions.length;
- document.getElementById('recentRows').innerHTML=rows(transactions.slice(0,6));
- document.getElementById('recent').innerHTML=transactions.length?transactions.slice(0,5).map(x=>`<div class="activity-item"><div class="activity-icon" style="background:${x.type==='Income'?'#eef7f3':'#fff0f1'};color:${x.type==='Income'?'#16845b':'#EE1212'}">${x.type==='Income'?'<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m0 0-5-5m5 5 5-5"/></svg>':'<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m0 0-5 5m5-5 5 5"/></svg>'}</div><div><b>${esc(x.person||x.category)}</b><small>${esc(x.category)} · ${esc(x.date)}</small></div><strong>${x.type==='Expense'?'-':'+'}${naira(x.amount)}</strong></div>`).join(''):'<div class="empty">Your latest transactions will appear here.</div>';
- const months=Array.from({length:12},(_,i)=>({i,inc:0,exp:0}));
- transactions.forEach(x=>{const m=new Date(x.date+'T00:00:00').getMonth();if(months[m])months[m][x.type==='Income'?'inc':'exp']+=x.amount});
- const max=Math.max(1,...months.flatMap(m=>[m.inc,m.exp]));
- document.getElementById('chart').innerHTML=months.map(m=>`<div class="barwrap"><div class="bar income" title="Income ${naira(m.inc)}" style="height:${m.inc/max*100}%"></div><div class="bar expense" title="Expenses ${naira(m.exp)}" style="height:${m.exp/max*100}%"></div></div>`).join('');
- renderProfitTrend();
- renderPlannedOverview();
- const reportTx=getReportTransactions();const reportIncome=reportTx.filter(x=>x.type==='Income').reduce((a,x)=>a+x.amount,0);const reportExpense=reportTx.filter(x=>x.type==='Expense').reduce((a,x)=>a+x.amount,0);
- document.getElementById('reportIncome').textContent=naira(reportIncome);
- document.getElementById('reportExpense').textContent=naira(reportExpense);
- document.getElementById('reportNet').textContent=naira(reportIncome-reportExpense);
- document.getElementById('reportCount').textContent=reportTx.length;
- const {from,to}=getReportRange();document.getElementById('reportRangeLabel').textContent=`Showing ${from||'all dates'} to ${to||'today'}`;
- const cats={};reportTx.forEach(x=>{if(x.type==='Income'&&x.items?.length){x.items.forEach(it=>{cats[it.category]??={inc:0,exp:0};cats[it.category].inc+=Number(it.amount_received||0);});}else{cats[x.category]??={inc:0,exp:0};cats[x.category][x.type==='Income'?'inc':'exp']+=x.amount;}});
- const entries=Object.entries(cats);
- document.getElementById('categoryRows').innerHTML=entries.length?entries.map(([k,v])=>`<tr><td>${esc(k)}</td><td>${naira(v.inc)}</td><td>${naira(v.exp)}</td><td><b>${naira(v.inc-v.exp)}</b></td></tr>`).join(''):'<tr><td colspan="4" class="empty">No data to report yet.</td></tr>';
- renderTransactions();renderSecretaryDashboard();renderCategoryDetail();
-}
-document.getElementById('saleDate').value=localDateString();
-if(document.getElementById('feePaymentDate'))document.getElementById('feePaymentDate').value=localDateString();
-document.getElementById('reportCategoryFilter').addEventListener('change',renderCategoryDetail);
-setThisMonthRange();
-['reportFrom','reportTo'].forEach(id=>document.getElementById(id).addEventListener('change',()=>{renderAll();renderSalesReport();}));
-document.getElementById('reportReset').addEventListener('click',()=>{setThisMonthRange();renderAll();renderSalesReport();});
-updateTransactionTypeFields();
-renderAll();
 
 if(configReady() && window.supabase){
  supabaseClient=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
- // Bootstrap an existing session only if a login event has not already started.
- // The sign-in form and Supabase auth listener can fire close together; do not
- // allow a late getSession() response to reset a successfully opened workspace.
- supabaseClient.auth.getSession().then(async({data,error})=>{
-  if(error){
-   const box=document.getElementById('loginError');
-   if(box)box.textContent='Session check failed: '+(error.message||'Please sign in again.');
-   return;
-  }
-  if(data.session && !currentUser && !refreshPromise){
-   currentUser=data.session.user;
-   try{await refresh();}
-   catch(ex){
-    const box=document.getElementById('loginError');
-    if(box)box.textContent='Workspace loading failed: '+(ex.message||'Please contact the administrator.');
-    const notice=document.getElementById('connectionNotice');
-    if(notice)notice.textContent='Workspace loading failed: '+(ex.message||'Unknown error');
-    // Keep the authenticated session intact; do not silently reset the page.
-   }
-  }
- });
+ // Restore an existing session once. The login form owns fresh sign-in transitions.
  supabaseClient.auth.onAuthStateChange((event,session)=>{
   if(event==='PASSWORD_RECOVERY'){
    document.getElementById('loginScreen').style.display='none';
@@ -2776,36 +2478,29 @@ if(configReady() && window.supabase){
    document.getElementById('passwordPanelTitle').textContent='Choose a new password';
    document.getElementById('passwordPanelText').textContent='Create a new password for your Primax Finance staff account.';
    document.getElementById('saveNewPasswordBtn').textContent='Update password';
-   return;
-  }
-  if(event==='SIGNED_OUT'){
+  }else if(event==='SIGNED_OUT'){
    signedOutUI('You have signed out.');
-   return;
-  }
-  if(event==='SIGNED_IN' && session){
-   currentUser=session.user;
-   // Run after the auth callback returns. If the login form already started
-   // refresh(), the shared promise prevents a duplicate request.
-   Promise.resolve().then(()=>refresh()).catch(ex=>{
-    console.error('[Primax Finance] Authenticated workspace load failed:',ex);
-    const message=ex?.message||'Unable to load your staff workspace.';
-    // Keep the diagnostic visible even if profile lookup fails before a role is loaded.
-    document.body.classList.remove('show-landing');
-    document.getElementById('loginScreen').style.display='grid';
-    const errorBox=document.getElementById('loginError');
-    if(errorBox)errorBox.textContent='Signed in, but workspace loading failed: '+message;
-    const notice=document.getElementById('connectionNotice');
-    if(notice)notice.textContent='Signed in, but workspace loading failed: '+message;
-    if(currentProfile){
-     document.getElementById('loginScreen').style.display='none';
-     document.body.classList.remove('show-landing');
-     setSignedInUI();
-     notify('Signed in. Some workspace data could not be loaded: '+message);
-    }
-   });
   }
  });
-} else {
+ supabaseClient.auth.getSession().then(async({data,error})=>{
+  if(error){
+   const box=document.getElementById('loginError');
+   if(box)box.textContent='Session check failed: '+(error.message||'Please sign in again.');
+   return;
+  }
+  if(data.session && !currentUser){
+   currentUser=data.session.user;
+   try{await refresh();}
+   catch(ex){
+    document.body.classList.remove('show-landing');
+    document.getElementById('loginScreen').style.display='grid';
+    const box=document.getElementById('loginError');
+    if(box)box.textContent='Workspace initialisation failed: '+(ex.message||'Please sign in again.');
+    console.error('[Primax Finance] Session restoration failed:',ex);
+   }
+  }
+ });
+}else{
  document.getElementById('configNote').textContent='Supabase configuration is missing. Please contact the system administrator.';
 }
 
