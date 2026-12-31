@@ -2317,6 +2317,61 @@ async function loadTransactions(){
  const ar=await supabaseClient.from('fee_payment_allocations').select('fee_transaction_id,transaction_item_id,amount,payment_transaction_id');if(ar.error){if(ar.error.code==='42P01'||ar.error.code==='PGRST205'){feeAllocations=[];}else throw ar.error;}else feeAllocations=ar.data||[];
  renderAll();renderOutstandingFees();
 }
+function populateTransactionFilters(){
+ const monthSelect=document.getElementById('filterTxMonth'),itemSelect=document.getElementById('filterTxItem');
+ if(!monthSelect||!itemSelect)return;
+ const oldMonth=monthSelect.value||'all',oldItem=itemSelect.value||'all';
+ const months=[...new Set(transactions.map(x=>(x.date||'').slice(0,7)).filter(x=>/^\d{4}-\d{2}$/.test(x)))].sort().reverse();
+ monthSelect.innerHTML='<option value="all">All months</option>'+months.map(m=>{const [y,mo]=m.split('-');const label=new Date(Number(y),Number(mo)-1,1).toLocaleDateString('en-NG',{month:'long',year:'numeric'});return `<option value="${m}">${label}</option>`;}).join('');
+ if(months.includes(oldMonth))monthSelect.value=oldMonth;
+ const items=[...new Set(transactions.flatMap(x=>(x.items||[]).map(i=>i.item_name).filter(Boolean)).concat(transactions.filter(x=>!x.items?.length&&x.type==='Income').map(x=>x.category).filter(Boolean)))].sort((a,b)=>a.localeCompare(b));
+ itemSelect.innerHTML='<option value="all">All items</option>'+items.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('');
+ if(items.includes(oldItem))itemSelect.value=oldItem;
+}
+function renderTransactions(){
+ populateTransactionFilters();
+ const q=(document.getElementById('searchTx')?.value||'').toLowerCase(),f=document.getElementById('filterTx')?.value||'all',month=document.getElementById('filterTxMonth')?.value||'all',item=document.getElementById('filterTxItem')?.value||'all',staff=document.getElementById('filterTxStaff')?.value||'all';
+ const list=transactions.filter(x=>{
+  const textMatch=[x.person,x.description,x.category,x.recorder].join(' ').toLowerCase().includes(q);
+  const monthMatch=month==='all'||(x.date||'').slice(0,7)===month;
+  const itemMatch=item==='all'||(x.items?.length?x.items.some(i=>i.item_name===item):x.category===item);
+  const staffMatch=currentProfile?.role!=='ceo'||staff==='all'||x.recordedBy===staff;
+  return (f==='all'||x.type===f)&&textMatch&&monthMatch&&itemMatch&&staffMatch;
+ });
+ document.getElementById('allRows').innerHTML=rows(list,true);
+}
+function renderSecretaryDashboard(){
+ const body=document.getElementById('secretaryDashboardRows');if(!body)return;
+ const mine=transactions.filter(x=>x.recordedBy===currentUser?.id);
+ body.innerHTML=mine.length?mine.map(x=>`<tr><td>${esc(x.date)}</td><td><b>${esc(x.person||'—')}</b></td><td>${esc(x.category)}</td><td><span class="tag ${x.type==='Expense'?'out':''}">${x.type}</span></td><td><b>${naira(x.amount)}</b></td><td>${x.type==='Income'?`<button class="small-btn" type="button" onclick="printReceipt('${x.id}')">Print receipt</button>`:'—'}</td></tr>`).join(''):'<tr><td colspan="6" class="empty">Your recorded transactions will appear here.</td></tr>';
+}
+function renderAll(){
+ const income=transactions.filter(x=>x.type==='Income').reduce((s,x)=>s+x.amount,0);
+ const expense=transactions.filter(x=>x.type==='Expense').reduce((s,x)=>s+x.amount,0);
+ document.getElementById('incomeTotal').textContent=naira(income);
+ document.getElementById('expenseTotal').textContent=naira(expense);
+ document.getElementById('balanceTotal').textContent=naira(income-expense);
+ document.getElementById('countTotal').textContent=transactions.length;
+ document.getElementById('recentRows').innerHTML=rows(transactions.slice(0,6));
+ document.getElementById('recent').innerHTML=transactions.length?transactions.slice(0,5).map(x=>`<div class="activity-item"><div class="activity-icon" style="background:${x.type==='Income'?'#eef7f3':'#fff0f1'};color:${x.type==='Income'?'#16845b':'#EE1212'}">${x.type==='Income'?'<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m0 0-5-5m5 5 5-5"/></svg>':'<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m0 0-5 5m5-5 5 5"/></svg>'}</div><div><b>${esc(x.person||x.category)}</b><small>${esc(x.category)} · ${esc(x.date)}</small></div><strong>${x.type==='Expense'?'-':'+'}${naira(x.amount)}</strong></div>`).join(''):'<div class="empty">Your latest transactions will appear here.</div>';
+ const months=Array.from({length:12},(_,i)=>({i,inc:0,exp:0}));
+ transactions.forEach(x=>{const m=new Date(x.date+'T00:00:00').getMonth();if(months[m])months[m][x.type==='Income'?'inc':'exp']+=x.amount});
+ const max=Math.max(1,...months.flatMap(m=>[m.inc,m.exp]));
+ document.getElementById('chart').innerHTML=months.map(m=>`<div class="barwrap"><div class="bar income" title="Income ${naira(m.inc)}" style="height:${m.inc/max*100}%"></div><div class="bar expense" title="Expenses ${naira(m.exp)}" style="height:${m.exp/max*100}%"></div></div>`).join('');
+ renderProfitTrend();
+ renderPlannedOverview();
+ const reportTx=getReportTransactions();const reportIncome=reportTx.filter(x=>x.type==='Income').reduce((a,x)=>a+x.amount,0);const reportExpense=reportTx.filter(x=>x.type==='Expense').reduce((a,x)=>a+x.amount,0);
+ document.getElementById('reportIncome').textContent=naira(reportIncome);
+ document.getElementById('reportExpense').textContent=naira(reportExpense);
+ document.getElementById('reportNet').textContent=naira(reportIncome-reportExpense);
+ document.getElementById('reportCount').textContent=reportTx.length;
+ const {from,to}=getReportRange();document.getElementById('reportRangeLabel').textContent=`Showing ${from||'all dates'} to ${to||'today'}`;
+ const cats={};reportTx.forEach(x=>{if(x.type==='Income'&&x.items?.length){x.items.forEach(it=>{cats[it.category]??={inc:0,exp:0};cats[it.category].inc+=Number(it.amount_received||0);});}else{cats[x.category]??={inc:0,exp:0};cats[x.category][x.type==='Income'?'inc':'exp']+=x.amount;}});
+ const entries=Object.entries(cats);
+ document.getElementById('categoryRows').innerHTML=entries.length?entries.map(([k,v])=>`<tr><td>${esc(k)}</td><td>${naira(v.inc)}</td><td>${naira(v.exp)}</td><td><b>${naira(v.inc-v.exp)}</b></td></tr>`).join(''):'<tr><td colspan="4" class="empty">No data to report yet.</td></tr>';
+ renderTransactions();renderSecretaryDashboard();renderCategoryDetail();
+}
+
 function currentMonthBounds(){const now=new Date(),start=new Date(now.getFullYear(),now.getMonth(),1),end=new Date(now.getFullYear(),now.getMonth()+1,0);const fmt=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;return {start:fmt(start),end:fmt(end)};}
 function getProjectMonthTotals(){const {start,end}=currentMonthBounds();const paid={};let income=0,expenses=0;transactions.forEach(t=>{if(t.date<start||t.date>end)return;if(t.type==='Income')income+=Number(t.amount||0);else{expenses+=Number(t.amount||0);if(t.plannedExpenseId)paid[t.plannedExpenseId]=(paid[t.plannedExpenseId]||0)+Number(t.amount||0);}});return {paid,income,expenses};}
 function renderExpenseProjectOptions(){const sel=document.getElementById('expenseProject');if(!sel)return;const prior=sel.value;sel.innerHTML='<option value="">Not linked to a project</option>'+plannedProjects.filter(p=>p.is_active!==false).map(p=>`<option value="${esc(p.id)}">${esc(formatCatalogueName(p.name))}</option>`).join('');if(plannedProjects.some(p=>p.id===prior&&p.is_active!==false))sel.value=prior;}
