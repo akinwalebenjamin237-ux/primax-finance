@@ -2412,10 +2412,10 @@ function updateStudentPaymentSummary(){
 function updateStudentTuitionPrice(){
  const programme=document.getElementById('studentProgramme')?.value,session=document.getElementById('studentTuitionSession')?.value,sessionField=document.getElementById('studentTuitionSessionField'),product=findTuitionProduct(programme,session),price=document.getElementById('studentTuitionPrice'),amount=document.getElementById('studentTuitionAmount'),monthsInput=document.getElementById('studentTuitionMonths');
  if(sessionField)sessionField.style.display=programme?'':'none';
- const expectedMonthly=session==='MORNING'?20000:session==='EVENING'?15000:0,productPrice=Number(product?.price||0),priceMatches=!!product&&productPrice===expectedMonthly;
+ const expectedMonthly=session==='MORNING'?20000:session==='EVENING'?15000:0;
  const months=Math.max(1,Math.min(24,Number(monthsInput?.value||1))),planTotal=expectedMonthly*months;
  if(price)price.value=expectedMonthly?`${naira(expectedMonthly)} / month · ${naira(planTotal)} for ${months} month${months===1?'':'s'}`:'Choose a programme and session';
- if(amount){amount.max=planTotal||'';if(expectedMonthly&&(!amount.value||Number(amount.value)>planTotal))amount.value=planTotal.toFixed(2);else if(!expectedMonthly)amount.value='';}
+ if(amount){amount.max=planTotal||'';amount.value=expectedMonthly?planTotal.toFixed(2):'';}
  const desc=document.getElementById('tuitionDescription');if(desc)desc.textContent=expectedMonthly?`${programme} ${session.toLowerCase()} tuition · ${naira(expectedMonthly)} monthly. Pay for 1–24 months; part-payment is allowed and the balance is due within 8 days.`:'Choose a programme, then select Morning or Evening.';
  updateStudentPaymentSummary();
 }
