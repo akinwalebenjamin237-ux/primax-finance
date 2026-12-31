@@ -2444,6 +2444,10 @@ document.getElementById('loginForm').addEventListener('submit',async e=>{
   notify('Signed in successfully');
  }catch(ex){
   const message=ex?.message||'Unable to complete sign-in.';
+  // Reveal the sign-in screen when authentication or profile loading fails;
+  // otherwise the fixed landing page hides the error and looks like a redirect.
+  document.body.classList.remove('show-landing');
+  document.getElementById('loginScreen').style.display='grid';
   console.error('[Primax Finance] Sign-in/workspace initialisation failed:',ex);
   // Do not destroy a valid Supabase session when profile/data loading fails.
   // Keep the actual failure visible so the account setup or permission issue can be fixed.
@@ -2785,6 +2789,9 @@ if(configReady() && window.supabase){
    Promise.resolve().then(()=>refresh()).catch(ex=>{
     console.error('[Primax Finance] Authenticated workspace load failed:',ex);
     const message=ex?.message||'Unable to load your staff workspace.';
+    // Keep the diagnostic visible even if profile lookup fails before a role is loaded.
+    document.body.classList.remove('show-landing');
+    document.getElementById('loginScreen').style.display='grid';
     const errorBox=document.getElementById('loginError');
     if(errorBox)errorBox.textContent='Signed in, but workspace loading failed: '+message;
     const notice=document.getElementById('connectionNotice');
