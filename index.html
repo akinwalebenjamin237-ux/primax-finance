@@ -2376,6 +2376,122 @@ async function loadCeoStudents(){
  ceoStudents=data||[];
  renderCeoStudents();
 }
+async function prepareStudentFeeForm(){
+ const date=document.getElementById('studentFeeDate');if(date)date.value=localDateString();
+ await loadInventory();populateStudentAccommodationOptions();const regProduct=inventoryProducts.find(p=>(p.name||'').trim().toUpperCase()==='REGISTRATION FEE');if(regProduct)document.getElementById('registrationFeePrice').textContent=naira(regProduct.price);updateStudentPaymentForm();
+}
+function findTuitionProduct(programme,session){
+ const wanted=String(programme||'').trim().toUpperCase()+' '+String(session||'').trim().toUpperCase()+' TUITION';
+ return inventoryProducts.find(p=>(p.name||'').trim().toUpperCase()===wanted&&(p.category||'').trim().toLowerCase()==='tuition'&&p.is_active!==false&&!p.track_stock);
+}
+function populateStudentAccommodationOptions(){
+ const sel=document.getElementById('studentAccommodationProduct');if(!sel)return;
+ const prior=sel.value;const list=inventoryProducts.filter(p=>{const n=(p.name||'').toLowerCase(),c=(p.category||'').toLowerCase();return !p.track_stock&&(c==='accommodation'||c==='hostel'||c==='bed space'||n.includes('accommodation')||n.includes('hostel')||n.includes('bed space')||n.includes('bedspace'));});
+ sel.innerHTML='<option value="">Choose hostel / bed-space fee</option>'+list.map(p=>`<option value="${p.id}" data-price="${Number(p.price)||0}">${esc(formatCatalogueName(p.name))} — ${naira(p.price)}</option>`).join('');
+ if(list.some(p=>p.id===prior))sel.value=prior;
+}
+function updateStudentPaymentSummary(){
+ const category=document.getElementById('studentCategory')?.value,newStudent=category==='new';
+ const regProduct=inventoryProducts.find(p=>(p.name||'').trim().toUpperCase()==='REGISTRATION FEE'&&(p.category||'').trim().toLowerCase()==='registration fee');
+ const regPayable=newStudent?Number(regProduct?.price||5000):0,regPaid=regPayable;
+ const tuitionEnabled=document.getElementById('studentTuitionEnabled')?.checked,tuitionProduct=findTuitionProduct(document.getElementById('studentProgramme')?.value,document.getElementById('studentTuitionSession')?.value);
+ const tuitionMonths=Math.max(1,Math.min(24,Number(document.getElementById('studentTuitionMonths')?.value||1)));
+ const tuitionPayable=tuitionEnabled?Number(tuitionProduct?.price||0)*tuitionMonths:0,tuitionPaid=tuitionEnabled?Number(document.getElementById('studentTuitionAmount')?.value||0):0;
+ const accommodationEnabled=document.getElementById('studentAccommodationEnabled')?.checked,accommodationProduct=inventoryProducts.find(p=>p.id===document.getElementById('studentAccommodationProduct')?.value);
+ const accommodationPayable=accommodationEnabled?Number(accommodationProduct?.price||0):0,accommodationPaid=accommodationEnabled?Number(document.getElementById('studentAccommodationAmount')?.value||0):0;
+ const payable=regPayable+tuitionPayable+accommodationPayable,received=regPaid+tuitionPaid+accommodationPaid,due=Math.max(0,payable-received);
+ const row=(name,fee,paid)=>`<div class="fee-summary-row"><span>${name}</span><small>Fee: ${naira(fee)} · Paid now: ${naira(paid)} · Balance: ${naira(Math.max(0,fee-paid))}</small></div>`;
+ const host=document.getElementById('studentPaymentSummary');if(host)host.innerHTML=(newStudent?row('Registration / Form Fee',regPayable,regPaid):'')+row('Tuition',tuitionPayable,tuitionPaid)+row('Accommodation',accommodationPayable,accommodationPaid)+`<div class="summary-total"><span>Total payable: ${naira(payable)}<br><small>Total received now: ${naira(received)} · Outstanding: ${naira(due)}</small></span><strong>${naira(received)}</strong></div>`;
+}
+function updateStudentTuitionPrice(){
+ const programme=document.getElementById('studentProgramme')?.value,session=document.getElementById('studentTuitionSession')?.value,sessionField=document.getElementById('studentTuitionSessionField'),product=findTuitionProduct(programme,session),price=document.getElementById('studentTuitionPrice'),amount=document.getElementById('studentTuitionAmount'),monthsInput=document.getElementById('studentTuitionMonths');
+ if(sessionField)sessionField.style.display=programme?'':'none';
+ const expectedMonthly=session==='MORNING'?20000:session==='EVENING'?15000:0,productPrice=Number(product?.price||0),priceMatches=!!product&&productPrice===expectedMonthly;
+ const months=Math.max(1,Math.min(24,Number(monthsInput?.value||1))),planTotal=priceMatches?expectedMonthly*months:0;
+ if(price)price.value=priceMatches?`${naira(expectedMonthly)} / month · ${naira(planTotal)} for ${months} month${months===1?'':'s'}`:product?`Catalogue price must be ${naira(expectedMonthly)} / month`:'Choose a programme and session';
+ if(amount){amount.max=priceMatches?planTotal:'';if(priceMatches)amount.value=planTotal.toFixed(2);else amount.value='';}
+ const desc=document.getElementById('tuitionDescription');if(desc)desc.textContent=priceMatches?`${programme} ${session.toLowerCase()} tuition · ${naira(expectedMonthly)} monthly. Pay for 1–24 months; part-payment is allowed and the balance is due within 8 days.`:product?`Update the ${programme} ${session} TUITION catalogue price to ${naira(expectedMonthly)} before recording payment.`:'Choose a programme, then select Morning or Evening.';
+ updateStudentPaymentSummary();
+}
+function updateStudentPaymentForm(){
+ const category=document.getElementById('studentCategory')?.value,newStudent=category==='new',registered=category==='registered';
+ document.getElementById('registeredStudentLookup').style.display=registered?'block':'none';
+ document.getElementById('newStudentFields').style.display=newStudent?'block':'none';
+ document.getElementById('studentResolvedName').style.display=registered&&resolvedFeeStudent?'block':'none';
+ document.getElementById('studentProgrammeField').style.display=(newStudent||registered)?'block':'none';
+ document.getElementById('studentProgramme').required=newStudent||registered;
+ document.getElementById('newStudentRegistrationFee').style.display=newStudent?'block':'none';
+ document.getElementById('studentTuitionSection').style.display=(newStudent||registered)?'block':'none';
+ document.getElementById('studentAccommodationSection').style.display=(newStudent||registered)?'block':'none';
+ document.getElementById('studentPaymentSummaryPanel').style.display=(newStudent||registered)?'block':'none';
+ document.getElementById('studentTuitionEnabled').checked=true;
+ document.getElementById('tuitionPaymentFields').style.display='';
+ document.getElementById('studentAccommodationEnabled').checked=false;
+ document.getElementById('accommodationPaymentFields').style.display='none';
+ document.getElementById('studentAccommodationAmount').value='';
+ document.getElementById('studentTuitionAmount').value='';
+ document.getElementById('studentTuitionMonths').value='1';
+ document.getElementById('studentTuitionSession').value='';document.getElementById('studentTuitionSessionField').style.display='none';
+ updateStudentTuitionPrice();updateStudentPaymentSummary();
+}
+document.getElementById('studentCategory')?.addEventListener('change',()=>{
+ resolvedFeeStudent=null;document.getElementById('studentRegNumber').value='';document.getElementById('studentLookupStatus').textContent='Enter the registration number to retrieve the student’s details.';
+ document.getElementById('studentResolvedNameInput').value='';document.getElementById('registeredProfileCompletion').style.display='none';document.getElementById('studentProgramme').value='';updateStudentPaymentForm();
+});
+document.getElementById('studentProgramme')?.addEventListener('change',updateStudentTuitionPrice);
+document.getElementById('studentTuitionSession')?.addEventListener('change',updateStudentTuitionPrice);
+document.getElementById('studentTuitionMonths')?.addEventListener('input',updateStudentTuitionPrice);
+document.getElementById('studentTuitionEnabled')?.addEventListener('change',()=>{document.getElementById('tuitionPaymentFields').style.display=document.getElementById('studentTuitionEnabled').checked?'':'none';updateStudentPaymentSummary();});
+document.getElementById('studentAccommodationEnabled')?.addEventListener('change',()=>{const on=document.getElementById('studentAccommodationEnabled').checked;document.getElementById('accommodationPaymentFields').style.display=on?'':'none';if(on&&!document.getElementById('studentAccommodationProduct').value){const first=document.querySelector('#studentAccommodationProduct option:nth-child(2)');if(first){document.getElementById('studentAccommodationProduct').value=first.value;document.getElementById('studentAccommodationAmount').value=first.dataset.price||'';}}updateStudentPaymentSummary();});
+document.getElementById('studentAccommodationProduct')?.addEventListener('change',e=>{const option=e.target.selectedOptions[0];document.getElementById('studentAccommodationAmount').value=option?.dataset?.price||'';document.getElementById('studentAccommodationAmount').max=option?.dataset?.price||'';updateStudentPaymentSummary();});
+['studentTuitionAmount','studentAccommodationAmount'].forEach(id=>document.getElementById(id)?.addEventListener('input',updateStudentPaymentSummary));
+function setProfileField(id,value){const el=document.getElementById(id);if(!el)return;el.value=value||'';el.readOnly=!!(value&&String(value).trim());el.disabled=!!(value&&String(value).trim());}
+function populateRegisteredProfile(data){
+ const fields=[['profilePhone',data.phone],['profileGuardianName',data.guardian_name],['profileGuardianPhone',data.guardian_phone],['profileDob',data.date_of_birth],['profileGender',data.gender],['profileEmail',data.email],['profilePreviousSchool',data.previous_school],['profileAddress',data.residential_address]];
+ fields.forEach(([id,value])=>setProfileField(id,value));
+ const missing=fields.some(([id,value])=>!String(value||'').trim());
+ document.getElementById('registeredProfileCompletion').style.display=missing?'block':'none';
+ document.getElementById('profileCompletionStatus').textContent=missing?'Missing details will be completed in the Student Portal after payment succeeds.':'Student profile is complete. Existing details are protected.';
+}
+let studentLookupTimer=null;
+document.getElementById('studentRegNumber')?.addEventListener('input',()=>{
+ clearTimeout(studentLookupTimer);resolvedFeeStudent=null;document.getElementById('studentResolvedName').style.display='none';document.getElementById('studentResolvedNameInput').value='';
+ const value=document.getElementById('studentRegNumber').value.trim();if(!value){document.getElementById('studentLookupStatus').textContent='Enter the registration number to retrieve the student’s details.';return;}
+ document.getElementById('studentLookupStatus').textContent='Checking registration number…';
+ studentLookupTimer=setTimeout(async()=>{try{const {data,error}=await supabaseClient.rpc('finance_find_student_by_registration',{p_registration_number:value});if(error)throw error;if(!data?.found){document.getElementById('studentLookupStatus').textContent=data?.message||'Student not found.';return;}resolvedFeeStudent=data;document.getElementById('studentResolvedNameInput').value=data.full_name;document.getElementById('studentResolvedName').style.display='block';const existingClass=String(data.programme||data.student_class||'').toUpperCase();if(['JAMB','WAEC','NECO','NECO GCE','WAEC GCE'].includes(existingClass))document.getElementById('studentProgramme').value=existingClass;populateRegisteredProfile(data);document.getElementById('studentLookupStatus').textContent='Student record verified. Review any missing details below.';updateStudentTuitionPrice();}catch(ex){document.getElementById('studentLookupStatus').textContent='Could not verify student: '+ex.message;}},350);
+});
+document.getElementById('studentFeeForm')?.addEventListener('submit',async e=>{
+ e.preventDefault();if(currentProfile?.role!=='secretary'){notify('Only the Secretary can process student payments');return;}
+ const category=document.getElementById('studentCategory').value,programme=document.getElementById('studentProgramme').value,tuitionSession=document.getElementById('studentTuitionSession').value;
+  let shouldContinueRegistration=category==='new';
+ if(!category||!programme){notify('Choose the student category and programme');return;}
+ if(document.getElementById('studentTuitionEnabled').checked&&!tuitionSession){notify('Choose Morning or Evening for the tuition payment');return;}
+ if(category==='registered'&&!resolvedFeeStudent){notify('Enter a valid registration number and wait for the student details to appear');return;}
+ if(category==='new'&&!document.getElementById('newStudentFullName').value.trim()){notify('Enter the new student’s full name');return;}
+ const items=[];
+ if(document.getElementById('studentTuitionEnabled').checked){const product=findTuitionProduct(programme,tuitionSession),amount=Number(document.getElementById('studentTuitionAmount').value);if(!product){notify(`The ${programme} ${tuitionSession} TUITION product is missing. Add it in Products & Services with the correct monthly fee.`);return;}const expectedMonthly=tuitionSession==='MORNING'?20000:15000;if(Number(product.price)!==expectedMonthly){notify(`Update ${programme} ${tuitionSession} TUITION in Products & Services to ${naira(expectedMonthly)} per month before collecting payment.`);return;}const months=Math.max(1,Math.min(24,Number(document.getElementById('studentTuitionMonths').value||1))),tuitionTotal=Number(product.price)*months;if(!Number.isInteger(months)||months<1||months>24){notify('Choose between 1 and 24 tuition months');return;}if(!(amount>0)||amount>tuitionTotal){notify(`Enter an amount greater than zero and not above ${naira(tuitionTotal)} for ${months} month(s)`);return;}items.push({fee_type:'Tuition',product_id:product.id,quantity:months,amount_received:amount});}
+ if(document.getElementById('studentAccommodationEnabled').checked){const product=inventoryProducts.find(p=>p.id===document.getElementById('studentAccommodationProduct').value),amount=Number(document.getElementById('studentAccommodationAmount').value);if(!product){notify('Choose an accommodation option');return;}if(!(amount>0)||amount>Number(product.price)){notify('Enter an accommodation payment greater than zero and not above the selected accommodation fee');return;}items.push({fee_type:'Accommodation',product_id:product.id,amount_received:amount});}
+ if(category==='registered'&&!items.length){notify('Select tuition, accommodation or both to record a payment');return;}
+ if(category==='registered'&&isStudentRegistrationIncomplete(resolvedFeeStudent)&&items.some(item=>item.fee_type==='Tuition'))shouldContinueRegistration=true;
+ const registrationPopup=shouldContinueRegistration?window.open('about:blank','_blank'):null;
+ const btn=e.target.querySelector('button[type="submit"]');btn.disabled=true;showSaving('Recording the selected student fees in one transaction.','Processing student payment');
+ try{const {data,error}=await supabaseClient.rpc('finance_record_student_payment_bundle',{p_student_type:category,p_student_id:resolvedFeeStudent?.student_id||null,p_full_name:document.getElementById('newStudentFullName').value.trim(),p_phone:document.getElementById('newStudentPhone').value.trim(),p_programme:programme,p_items:items,p_payment_method:document.getElementById('studentFeeMethod').value,p_transaction_date:localDateString(),p_note:document.getElementById('studentFeeNote').value.trim()||null});if(error)throw error;
+ const paymentDate=data.payment_date||localDateString(),expiryDate=data.payment_expires_on||null;
+ await Promise.all([loadTransactions(),loadInventory()]);
+ notify(`${data.student_name} — ${data.registration_number}. Payment recorded.${expiryDate?` Tuition expires ${formatDateForDisplay(expiryDate)}.`: ' Tuition balance is pending settlement within 8 days.'}`);
+ if(shouldContinueRegistration&&data.registration_number){
+  const portalContext={registration_number:data.registration_number,student_id:data.student_id||resolvedFeeStudent?.student_id||null,full_name:data.student_name||resolvedFeeStudent?.full_name||document.getElementById('newStudentFullName').value.trim(),phone:resolvedFeeStudent?.phone||document.getElementById('newStudentPhone').value.trim(),programme:programme,amount_received:data.amount_received||0,payment_date:paymentDate,payment_expires_on:expiryDate,student_profile:resolvedFeeStudent?{phone:resolvedFeeStudent.phone,guardian_name:resolvedFeeStudent.guardian_name,guardian_phone:resolvedFeeStudent.guardian_phone,date_of_birth:resolvedFeeStudent.date_of_birth,gender:resolvedFeeStudent.gender,email:resolvedFeeStudent.email,residential_address:resolvedFeeStudent.residential_address}:null};
+  openStudentRegistrationTab(portalContext,registrationPopup);
+ }else if(registrationPopup){registrationPopup.close();}
+ alert(`${category==='new'?'Payment recorded for new student.':'Payment recorded for '+data.student_name+'.'}
+Registration number: ${data.registration_number}
+Payment date: ${formatDateForDisplay(paymentDate)}
+Class payment expires: ${formatDateForDisplay(expiryDate)}
+Total received: ${naira(data.amount_received)}`);
+ e.target.reset();resolvedFeeStudent=null;document.getElementById('registeredStudentLookup').style.display='none';document.getElementById('newStudentFields').style.display='none';document.getElementById('studentResolvedName').style.display='none';document.getElementById('registeredProfileCompletion').style.display='none';document.getElementById('studentProgrammeField').style.display='none';document.getElementById('studentFeeDate').value=localDateString();updateStudentPaymentForm();
+ }catch(ex){if(registrationPopup){try{registrationPopup.close();}catch(_){}}notify('Student payment failed: '+ex.message);}finally{btn.disabled=false;hideSaving();}
+});
+
 async function loadOutstandingFees(){if(!currentUser)return;renderOutstandingFees();}
 document.getElementById('feePaymentTarget')?.addEventListener('change',updateFeePaymentBalance);
 document.getElementById('feePaymentForm')?.addEventListener('submit',async e=>{e.preventDefault();if(currentProfile?.role!=='secretary'){notify('Only the Secretary can record additional payments');return;}const x=outstandingFeeRows.find(r=>r.key===document.getElementById('feePaymentTarget').value);if(!x){notify('Select an outstanding fee first');return;}const amount=Number(document.getElementById('feePaymentAmount').value);if(!(amount>0)||amount>x.due+0.001){notify('Enter an amount not greater than the outstanding balance');return;}const btn=e.target.querySelector('button[type="submit"]');btn.disabled=true;showSaving('Recording the payment and refreshing the outstanding balance.','Saving payment');try{const {error}=await supabaseClient.rpc('record_fee_part_payment',{p_fee_transaction_id:x.transactionId,p_transaction_item_id:x.itemId,p_amount_received:amount,p_payment_method:document.getElementById('feePaymentMethod').value,p_transaction_date:localDateString(),p_payer:document.getElementById('feePaymentPayer').value.trim(),p_note:document.getElementById('feePaymentNote').value.trim()||null});if(error)throw error;e.target.reset();document.getElementById('feePaymentDate').value=localDateString();await loadTransactions();notify('Additional payment recorded; outstanding balance updated');}catch(ex){notify('Payment was not recorded: '+ex.message);}finally{btn.disabled=false;hideSaving();}});
