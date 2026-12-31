@@ -2142,8 +2142,26 @@ body.show-landing #landing{display:block}
 <script>
 // 1) Paste your Supabase Project URL and Publishable key below.
 // Use the publishable key (or legacy anon key), NEVER the service_role/secret key.
-const PRIMAX_LOGO_DATA_URI = "/primax-logo-optimized.webp?v=1";
-document.querySelectorAll('img[data-primax-logo]').forEach(img=>{img.src=PRIMAX_LOGO_DATA_URI;});
+const PRIMAX_LOGO_DATA_URI = "/primax-logo-optimized.webp?v=2";
+document.querySelectorAll('img[data-primax-logo]').forEach(img=>{
+ img.alt=img.alt||'Primax Prevarsity logo';
+ img.decoding='async';
+ img.loading='eager';
+ img.src=PRIMAX_LOGO_DATA_URI;
+ img.addEventListener('error',()=>{
+  // Keep a clear fallback instead of leaving an invisible empty logo box.
+  img.style.display='none';
+  const holder=img.parentElement;
+  if(holder && !holder.querySelector('.logo-fallback')){
+   const fallback=document.createElement('span');
+   fallback.className='logo-fallback';
+   fallback.textContent='P';
+   fallback.setAttribute('aria-label','Primax');
+   fallback.style.cssText='display:grid;place-items:center;width:100%;height:100%;font-weight:900;color:#fff;background:#FF0724;border-radius:inherit';
+   holder.appendChild(fallback);
+  }
+ },{once:true});
+});
 const SUPABASE_URL = "https://xbmqopokbjtrumtbpggj.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_Apo_HssqwRknIXMOUVXI8w_dzGbFueY";
 
@@ -2725,9 +2743,26 @@ renderAll();
 
 if(configReady() && window.supabase){
  supabaseClient=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
+ // Bootstrap an existing session only if a login event has not already started.
+ // The sign-in form and Supabase auth listener can fire close together; do not
+ // allow a late getSession() response to reset a successfully opened workspace.
  supabaseClient.auth.getSession().then(async({data,error})=>{
-  if(error){signedOutUI('Could not check your session. Please sign in.');return;}
-  if(data.session){currentUser=data.session.user;try{await refresh();}catch(ex){signedOutUI(ex.message);}}
+  if(error){
+   const box=document.getElementById('loginError');
+   if(box)box.textContent='Session check failed: '+(error.message||'Please sign in again.');
+   return;
+  }
+  if(data.session && !currentUser && !refreshPromise){
+   currentUser=data.session.user;
+   try{await refresh();}
+   catch(ex){
+    const box=document.getElementById('loginError');
+    if(box)box.textContent='Workspace loading failed: '+(ex.message||'Please contact the administrator.');
+    const notice=document.getElementById('connectionNotice');
+    if(notice)notice.textContent='Workspace loading failed: '+(ex.message||'Unknown error');
+    // Keep the authenticated session intact; do not silently reset the page.
+   }
+  }
  });
  supabaseClient.auth.onAuthStateChange((event,session)=>{
   if(event==='PASSWORD_RECOVERY'){
@@ -2743,13 +2778,23 @@ if(configReady() && window.supabase){
    signedOutUI('You have signed out.');
    return;
   }
-  if(event==='SIGNED_IN' && session && !currentProfile){
+  if(event==='SIGNED_IN' && session){
    currentUser=session.user;
-   // Run after the auth callback returns; Supabase calls inside this callback
-   // can otherwise block token refresh and make sign-in appear to hang.
+   // Run after the auth callback returns. If the login form already started
+   // refresh(), the shared promise prevents a duplicate request.
    Promise.resolve().then(()=>refresh()).catch(ex=>{
+    console.error('[Primax Finance] Authenticated workspace load failed:',ex);
+    const message=ex?.message||'Unable to load your staff workspace.';
     const errorBox=document.getElementById('loginError');
-    if(errorBox)errorBox.textContent=ex.message||'Unable to load your staff workspace.';
+    if(errorBox)errorBox.textContent='Signed in, but workspace loading failed: '+message;
+    const notice=document.getElementById('connectionNotice');
+    if(notice)notice.textContent='Signed in, but workspace loading failed: '+message;
+    if(currentProfile){
+     document.getElementById('loginScreen').style.display='none';
+     document.body.classList.remove('show-landing');
+     setSignedInUI();
+     notify('Signed in. Some workspace data could not be loaded: '+message);
+    }
    });
   }
  });
