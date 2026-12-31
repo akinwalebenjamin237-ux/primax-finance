@@ -2425,9 +2425,19 @@ document.getElementById('loginForm').addEventListener('submit',async e=>{
   await refresh();
   notify('Signed in successfully');
  }catch(ex){
-  err.textContent=ex.message||'Unable to sign in.';
-  // Only clear a session if authentication succeeded but staff setup failed.
-  if(authenticated){try{await supabaseClient.auth.signOut();}catch(_){}}
+  const message=ex?.message||'Unable to complete sign-in.';
+  console.error('[Primax Finance] Sign-in/workspace initialisation failed:',ex);
+  // Do not destroy a valid Supabase session when profile/data loading fails.
+  // Keep the actual failure visible so the account setup or permission issue can be fixed.
+  err.textContent=message;
+  const notice=document.getElementById('connectionNotice');
+  if(notice)notice.textContent='Sign-in needs attention: '+message;
+  if(authenticated && currentProfile){
+   document.getElementById('loginScreen').style.display='none';
+   setSignedInUI();
+  }else{
+   document.getElementById('loginScreen').style.display='grid';
+  }
  }
  finally{btn.disabled=false;btn.textContent='Sign in';hideSaving();}
 });
