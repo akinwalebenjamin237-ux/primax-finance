@@ -2265,6 +2265,7 @@ function setSignedInUI(){
 
 }
 function signedOutUI(message='Please sign in to continue.'){
+ document.body.classList.remove('show-landing','mobile-drawer-open');
  currentUser=null;currentProfile=null;transactions=[];inventoryProducts=[];stockMovements=[];inventorySales=[];plannedProjects=[];
  document.getElementById('loginScreen').style.display='grid';
  document.getElementById('passwordSetupScreen').style.display='none';document.getElementById('passwordResetScreen').style.display='none';
