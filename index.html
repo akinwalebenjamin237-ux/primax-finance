@@ -2569,7 +2569,7 @@ function populateRegisteredProfile(data){
  document.getElementById('registeredProfileCompletion').style.display=missing?'block':'none';
  document.getElementById('profileCompletionStatus').textContent=missing?'Missing details will be completed in the Student Portal after payment succeeds.':'Student profile is complete. Existing details are protected.';
 }
-let studentLookupTimer=null;
+
 document.getElementById('studentRegNumber')?.addEventListener('input',()=>{
  clearTimeout(studentLookupTimer);resolvedFeeStudent=null;document.getElementById('studentResolvedName').style.display='none';document.getElementById('studentResolvedNameInput').value='';
  const value=document.getElementById('studentRegNumber').value.trim();if(!value){document.getElementById('studentLookupStatus').textContent='Enter the registration number to retrieve the student’s details.';return;}
