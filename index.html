@@ -2421,7 +2421,7 @@ document.getElementById('studentAccommodationProduct')?.addEventListener('change
 ['studentTuitionAmount','studentAccommodationAmount'].forEach(id=>document.getElementById(id)?.addEventListener('input',updateStudentPaymentSummary));
 function setProfileField(id,value){const el=document.getElementById(id);if(!el)return;el.value=value||'';el.readOnly=!!(value&&String(value).trim());el.disabled=!!(value&&String(value).trim());}
 function populateRegisteredProfile(data){
- const fields=[['profilePhone',data.phone],['profileGuardianName',data.guardian_name],['profileGuardianPhone',data.guardian_phone],['profileDob',data.date_of_birth],['profileGender',data.gender],['profileEmail',data.email],['profilePreviousSchool',data.previous_school],['profileAddress',data.residential_address]];
+ const fields=[['profilePhone',data.phone],['profileGuardianName',data.guardian_name],['profileGuardianPhone',data.guardian_phone],['profileDob',data.date_of_birth],['profileGender',data.gender],['profileEmail',data.email],['profileAddress',data.residential_address]];
  fields.forEach(([id,value])=>setProfileField(id,value));
  const missing=fields.some(([id,value])=>!String(value||'').trim());
  document.getElementById('registeredProfileCompletion').style.display=missing?'block':'none';
