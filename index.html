@@ -2465,114 +2465,17 @@ Total received: ${naira(data.amount_received)}`);
  e.target.reset();resolvedFeeStudent=null;document.getElementById('registeredStudentLookup').style.display='none';document.getElementById('newStudentFields').style.display='none';document.getElementById('studentResolvedName').style.display='none';document.getElementById('registeredProfileCompletion').style.display='none';document.getElementById('studentProgrammeField').style.display='none';document.getElementById('studentFeeDate').value=localDateString();updateStudentPaymentForm();
  }catch(ex){if(registrationPopup){try{registrationPopup.close();}catch(_){}}notify('Student payment failed: '+ex.message);}finally{btn.disabled=false;hideSaving();}
 });
-async function loadCeoStudents(){if(currentProfile?.role!=='ceo')return;const {data,error}=await supabaseClient.rpc('finance_ceo_list_students');if(error)throw error;ceoStudents=data||[];renderCeoStudents();}
-function renderCeoStudents(){const body=document.getElementById('ceoStudentRows');if(!body)return;const q=(document.getElementById('ceoStudentSearch')?.value||'').toLowerCase();const list=ceoStudents.filter(s=>[s.full_name,s.registration_number,s.phone,s.programme].join(' ').toLowerCase().includes(q));body.innerHTML=list.length?list.map(s=>`<tr><td><b>${esc(s.registration_number||'Pending')}</b></td><td>${esc(s.full_name)}</td><td>${esc(s.phone||'—')}</td><td>${esc(s.programme||'—')}</td><td><span class="tag ${s.registration_status==='approved'?'':'pending'}">${esc((s.registration_status||'awaiting_details').replaceAll('_',' ').toUpperCase())}</span></td><td>${s.created_at?new Date(s.created_at).toLocaleDateString('en-NG'):'—'}</td></tr>`).join(''):'<tr><td colspan="6" class="empty">No student records match this search.</td></tr>';}
-function renderInventoryReconciliation(){
- const body=document.getElementById('inventoryReconciliationRows');if(!body||currentProfile?.role!=='ceo')return;
- const tracked=inventoryProducts.filter(p=>p.track_stock);
- body.innerHTML=tracked.length?tracked.map(p=>{
-  const moves=stockMovements.filter(m=>m.product_id===p.id);const sales=inventorySales.filter(s=>s.product_id===p.id);
-  const opening=moves.filter(m=>m.movement_type==='opening').reduce((n,m)=>n+Number(m.quantity_change||0),0);
-  const adjustments=moves.filter(m=>m.movement_type==='adjustment').reduce((n,m)=>n+Number(m.quantity_change||0),0);
-  const movedSold=Math.abs(moves.filter(m=>m.movement_type==='sale').reduce((n,m)=>n+Number(m.quantity_change||0),0));
-  const sold=sales.reduce((n,x)=>n+Number(x.quantity||0),0);const gross=sales.reduce((n,x)=>n+Number(x.total_value||0),0);
-  const expected=opening+adjustments-movedSold,actual=Number(p.stock_quantity||0);
-  const movementOK=expected===actual,unitsOK=sold===movedSold;
-  const revenueExpected=sales.reduce((n,x)=>n+Number(x.quantity||0)*Number(x.unit_price||0),0);
-  const revenueOK=Math.abs(gross-revenueExpected)<0.01;
-  const ok=movementOK&&unitsOK&&revenueOK;
-  return `<tr><td><b>${esc(formatCatalogueName(p.name))}</b></td><td>${opening}</td><td>${adjustments>0?'+':''}${adjustments}</td><td>${sold}</td><td>${expected}</td><td>${actual}</td><td><b>${naira(gross)}</b></td><td><span class="tag ${ok?'':'out'}">${ok?'MATCH':'CHECK RECORDS'}</span>${!unitsOK?'<br><small>Sales and stock movement differ</small>':''}${!movementOK?'<br><small>Expected and actual stock differ</small>':''}${!revenueOK?'<br><small>Revenue calculation differs</small>':''}</td></tr>`;
- }).join(''):'<tr><td colspan="8" class="empty">No physical stock products to reconcile yet.</td></tr>';
-}
-
-function populateTransactionFilters(){
- const monthSelect=document.getElementById('filterTxMonth'),itemSelect=document.getElementById('filterTxItem');
- if(!monthSelect||!itemSelect)return;
- const oldMonth=monthSelect.value||'all',oldItem=itemSelect.value||'all';
- const months=[...new Set(transactions.map(x=>(x.date||'').slice(0,7)).filter(x=>/^\d{4}-\d{2}$/.test(x)))].sort().reverse();
- monthSelect.innerHTML='<option value="all">All months</option>'+months.map(m=>{const [y,mo]=m.split('-');const label=new Date(Number(y),Number(mo)-1,1).toLocaleDateString('en-NG',{month:'long',year:'numeric'});return `<option value="${m}">${label}</option>`;}).join('');
- if(months.includes(oldMonth))monthSelect.value=oldMonth;
- const items=[...new Set(transactions.flatMap(x=>(x.items||[]).map(i=>i.item_name).filter(Boolean)).concat(transactions.filter(x=>!x.items?.length&&x.type==='Income').map(x=>x.category).filter(Boolean)))].sort((a,b)=>a.localeCompare(b));
- itemSelect.innerHTML='<option value="all">All items</option>'+items.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('');
- if(items.includes(oldItem))itemSelect.value=oldItem;
-}
-function renderTransactions(){
- populateTransactionFilters();
- const q=(document.getElementById('searchTx')?.value||'').toLowerCase(),f=document.getElementById('filterTx')?.value||'all',month=document.getElementById('filterTxMonth')?.value||'all',item=document.getElementById('filterTxItem')?.value||'all',staff=document.getElementById('filterTxStaff')?.value||'all';
- const list=transactions.filter(x=>{
-  const textMatch=[x.person,x.description,x.category,x.recorder].join(' ').toLowerCase().includes(q);
-  const monthMatch=month==='all'||(x.date||'').slice(0,7)===month;
-  const itemMatch=item==='all'||(x.items?.length?x.items.some(i=>i.item_name===item):x.category===item);
-  const staffMatch=currentProfile?.role!=='ceo'||staff==='all'||x.recordedBy===staff;
-  return (f==='all'||x.type===f)&&textMatch&&monthMatch&&itemMatch&&staffMatch;
- });
- document.getElementById('allRows').innerHTML=rows(list,true);
-}
-function renderSecretaryDashboard(){
- const body=document.getElementById('secretaryDashboardRows');if(!body)return;
- const mine=transactions.filter(x=>x.recordedBy===currentUser?.id);
- body.innerHTML=mine.length?mine.map(x=>`<tr><td>${esc(x.date)}</td><td><b>${esc(x.person||'—')}</b></td><td>${esc(x.category)}</td><td><span class="tag ${x.type==='Expense'?'out':''}">${x.type}</span></td><td><b>${naira(x.amount)}</b></td><td>${x.type==='Income'?`<button class="small-btn" type="button" onclick="printReceipt('${x.id}')">Print receipt</button>`:'—'}</td></tr>`).join(''):'<tr><td colspan="6" class="empty">Your recorded transactions will appear here.</td></tr>';
-}
-function renderAll(){
- const income=transactions.filter(x=>x.type==='Income').reduce((s,x)=>s+x.amount,0);
- const expense=transactions.filter(x=>x.type==='Expense').reduce((s,x)=>s+x.amount,0);
- document.getElementById('incomeTotal').textContent=naira(income);
- document.getElementById('expenseTotal').textContent=naira(expense);
- document.getElementById('balanceTotal').textContent=naira(income-expense);
- document.getElementById('countTotal').textContent=transactions.length;
- document.getElementById('recentRows').innerHTML=rows(transactions.slice(0,6));
- document.getElementById('recent').innerHTML=transactions.length?transactions.slice(0,5).map(x=>`<div class="activity-item"><div class="activity-icon" style="background:${x.type==='Income'?'#eef7f3':'#fff0f1'};color:${x.type==='Income'?'#16845b':'#EE1212'}">${x.type==='Income'?'<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m0 0-5-5m5 5 5-5"/></svg>':'<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m0 0-5 5m5-5 5 5"/></svg>'}</div><div><b>${esc(x.person||x.category)}</b><small>${esc(x.category)} · ${esc(x.date)}</small></div><strong>${x.type==='Expense'?'-':'+'}${naira(x.amount)}</strong></div>`).join(''):'<div class="empty">Your latest transactions will appear here.</div>';
- const months=Array.from({length:12},(_,i)=>({i,inc:0,exp:0}));
- transactions.forEach(x=>{const m=new Date(x.date+'T00:00:00').getMonth();if(months[m])months[m][x.type==='Income'?'inc':'exp']+=x.amount});
- const max=Math.max(1,...months.flatMap(m=>[m.inc,m.exp]));
- document.getElementById('chart').innerHTML=months.map(m=>`<div class="barwrap"><div class="bar income" title="Income ${naira(m.inc)}" style="height:${m.inc/max*100}%"></div><div class="bar expense" title="Expenses ${naira(m.exp)}" style="height:${m.exp/max*100}%"></div></div>`).join('');
- renderProfitTrend();
- renderPlannedOverview();
- const reportTx=getReportTransactions();const reportIncome=reportTx.filter(x=>x.type==='Income').reduce((a,x)=>a+x.amount,0);const reportExpense=reportTx.filter(x=>x.type==='Expense').reduce((a,x)=>a+x.amount,0);
- document.getElementById('reportIncome').textContent=naira(reportIncome);
- document.getElementById('reportExpense').textContent=naira(reportExpense);
- document.getElementById('reportNet').textContent=naira(reportIncome-reportExpense);
- document.getElementById('reportCount').textContent=reportTx.length;
- const {from,to}=getReportRange();document.getElementById('reportRangeLabel').textContent=`Showing ${from||'all dates'} to ${to||'today'}`;
- const cats={};reportTx.forEach(x=>{if(x.type==='Income'&&x.items?.length){x.items.forEach(it=>{cats[it.category]??={inc:0,exp:0};cats[it.category].inc+=Number(it.amount_received||0);});}else{cats[x.category]??={inc:0,exp:0};cats[x.category][x.type==='Income'?'inc':'exp']+=x.amount;}});
- const entries=Object.entries(cats);
- document.getElementById('categoryRows').innerHTML=entries.length?entries.map(([k,v])=>`<tr><td>${esc(k)}</td><td>${naira(v.inc)}</td><td>${naira(v.exp)}</td><td><b>${naira(v.inc-v.exp)}</b></td></tr>`).join(''):'<tr><td colspan="4" class="empty">No data to report yet.</td></tr>';
- renderTransactions();renderSecretaryDashboard();renderCategoryDetail();
-}
-function renderCeoStudents(){
- const body=document.getElementById('ceoStudentRows');
- if(!body)return;
- const q=String(document.getElementById('ceoStudentSearch')?.value||'').trim().toLowerCase();
- const rows=(ceoStudents||[]).filter(student=>{
-  const hay=[student.registration_number,student.registration_no,student.full_name,student.name,student.phone,student.phone_number,student.programme,student.program,student.registration_status].map(v=>String(v??'')).join(' ').toLowerCase();
-  return !q||hay.includes(q);
- });
- if(!rows.length){
-  body.innerHTML='<tr><td colspan="6" class="empty">'+(ceoStudents.length?'No matching students found.':'No student records found.')+'</td></tr>';
-  return;
- }
- body.innerHTML=rows.map(student=>{
-  const reg=student.registration_number??student.registration_no??'—';
-  const name=student.full_name??student.name??[student.first_name,student.last_name].filter(Boolean).join(' ')??'—';
-  const phone=student.phone??student.phone_number??'—';
-  const programme=student.programme??student.program??student.course??'—';
-  const status=student.registration_status??(student.registration_complete?'Completed':'Pending');
-  const rawDate=student.created_at??student.registered_at??student.registration_date;
-  const date=rawDate?new Date(rawDate).toLocaleDateString('en-NG',{day:'2-digit',month:'short',year:'numeric'}):'—';
-  return '<tr><td>'+esc(reg)+'</td><td>'+esc(name)+'</td><td>'+esc(phone)+'</td><td>'+esc(programme)+'</td><td>'+esc(status)+'</td><td>'+esc(date)+'</td></tr>';
- }).join('');
-}
 async function loadCeoStudents(){
  if(!currentUser||currentProfile?.role!=='ceo')return;
  const body=document.getElementById('ceoStudentRows');
  if(body)body.innerHTML='<tr><td colspan="6" class="empty">Loading student records…</td></tr>';
  try{
-  const {data,error}=await supabaseClient.rpc('finance_ceo_list_students');
+  const {data,error}=await supabaseClient.from('students').select('*').order('created_at',{ascending:false});
   if(error)throw error;
-  ceoStudents=Array.isArray(data)?data:[];
+  ceoStudents=data||[];
   renderCeoStudents();
  }catch(error){
-  if(body)body.innerHTML='<tr><td colspan="6" class="empty">Could not load student records: '+esc(error.message||'Please refresh and try again.')+'</td></tr>';
+  if(body)body.innerHTML='<tr><td colspan="6" class="empty">Could not load students: '+esc(error.message||'Please refresh and try again.')+'</td></tr>';
   throw error;
  }
 }
