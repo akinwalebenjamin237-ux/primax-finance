@@ -2506,6 +2506,32 @@ if(configReady() && window.supabase){
  document.getElementById('configNote').textContent='Supabase configuration is missing. Please contact the system administrator.';
 }
 
+// Explicit logout control: end the Supabase session and return to the sign-in screen.
+const logoutButton=document.getElementById('logoutBtn');
+if(logoutButton){
+ logoutButton.type='button';
+ logoutButton.addEventListener('click',async()=>{
+  if(!supabaseClient){notify('Unable to sign out: authentication is not available.');return;}
+  if(logoutButton.disabled)return;
+  logoutButton.disabled=true;
+  const label=logoutButton.querySelector('.logout-text');
+  const previousLabel=label?.textContent||'Log out';
+  if(label)label.textContent='Signing out…';
+  try{
+   const {error}=await supabaseClient.auth.signOut({scope:'local'});
+   if(error)throw error;
+   document.body.classList.remove('show-landing','mobile-drawer-open');
+   signedOutUI('You have signed out.');
+  }catch(ex){
+   console.error('[Primax Finance] Sign-out failed:',ex);
+   notify('Could not sign out: '+(ex?.message||'Please try again.'));
+  }finally{
+   logoutButton.disabled=false;
+   if(label)label.textContent=previousLabel;
+  }
+ });
+}
+
 // Discourage casual copying of content from the application interface.
 (function protectInterfaceContent(){
   const stop = event => { event.preventDefault(); event.stopPropagation(); };
