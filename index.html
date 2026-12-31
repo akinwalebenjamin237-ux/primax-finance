@@ -2978,7 +2978,7 @@ if(logoutButton){
 </script><script id="primax-modern-2027-js">
 (()=>{
  const $=id=>document.getElementById(id), body=document.body, login=$('loginScreen');
- document.querySelectorAll('[data-login]').forEach(b=>b.addEventListener('click',()=>{body.classList.remove('show-landing');$('loginEmail').focus();}));
+ document.querySelectorAll('[data-login]').forEach(b=>b.addEventListener('click',()=>{body.classList.remove('show-landing');login.style.display='grid';$('passwordSetupScreen').style.display='none';$('passwordResetScreen').style.display='none';$('loginError').textContent='';window.setTimeout(()=>$('loginEmail').focus(),0);}));
  document.querySelectorAll('[data-scroll]').forEach(b=>b.addEventListener('click',()=>$(b.dataset.scroll).scrollIntoView({behavior:'smooth'})));
  $('backHomeBtn').addEventListener('click',()=>body.classList.add('show-landing'));
  $('pwToggle').addEventListener('click',e=>{const i=$('loginPassword'),show=i.type==='password';i.type=show?'text':'password';e.target.textContent=show?'Hide':'Show';});
