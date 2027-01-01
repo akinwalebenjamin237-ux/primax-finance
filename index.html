@@ -2509,6 +2509,7 @@ document.getElementById('studentFeeForm')?.addEventListener('submit',async e=>{
  if(document.getElementById('studentAccommodationEnabled').checked){const product=inventoryProducts.find(p=>p.id===document.getElementById('studentAccommodationProduct').value),amount=Number(document.getElementById('studentAccommodationAmount').value);if(!product){notify('Choose an accommodation option');return;}if(!(amount>0)||amount>Number(product.price)){notify('Enter an accommodation payment greater than zero and not above the selected accommodation fee');return;}items.push({fee_type:'Accommodation',product_id:product.id,amount_received:amount});}
  if(category==='registered'&&!items.length){notify('Select tuition, accommodation or both to record a payment');return;}
  if(category==='registered'&&isStudentRegistrationIncomplete(resolvedFeeStudent))shouldContinueRegistration=true;
+ const paymentForm=e.currentTarget;if(paymentForm.dataset.paymentProcessing==='1')return;paymentForm.dataset.paymentProcessing='1';
  const registrationPopup=shouldContinueRegistration?window.open('about:blank','_blank'):null;
  const btn=e.target.querySelector('button[type="submit"]');btn.disabled=true;showSaving('Recording the selected student fees in one transaction.','Processing student payment');
  try{const {data,error}=await supabaseClient.rpc('finance_record_student_payment_bundle',{p_student_type:category,p_student_id:resolvedFeeStudent?.student_id||null,p_full_name:document.getElementById('newStudentFullName').value.trim(),p_phone:document.getElementById('newStudentPhone').value.trim(),p_programme:programme,p_items:items,p_payment_method:document.getElementById('studentFeeMethod').value,p_transaction_date:localDateString(),p_note:document.getElementById('studentFeeNote').value.trim()||null});if(error)throw error;
@@ -2521,7 +2522,7 @@ document.getElementById('studentFeeForm')?.addEventListener('submit',async e=>{
  }else if(registrationPopup){registrationPopup.close();}
  if(shouldContinueRegistration){notify(`Payment recorded for ${data.student_name||'student'} · Registration number: ${data.registration_number}. Opening the Student Portal to complete registration.`);}else{notify(`Payment recorded for ${data.student_name}. Registration number: ${data.registration_number}. Total received: ${naira(data.amount_received)}.`);}
  e.target.reset();resolvedFeeStudent=null;document.getElementById('registeredStudentLookup').style.display='none';document.getElementById('newStudentFields').style.display='none';document.getElementById('studentResolvedName').style.display='none';document.getElementById('registeredProfileCompletion').style.display='none';document.getElementById('studentProgrammeField').style.display='none';document.getElementById('studentFeeDate').value=localDateString();updateStudentPaymentForm();
- }catch(ex){if(registrationPopup){try{registrationPopup.close();}catch(_){}}notify('Student payment failed: '+ex.message);}finally{btn.disabled=false;hideSaving();}
+ }catch(ex){if(registrationPopup){try{registrationPopup.close();}catch(_){}}notify('Student payment failed: '+ex.message);}finally{btn.disabled=false;hideSaving();paymentForm.dataset.paymentProcessing='0';}
 });
 async function loadCeoStudents(){
  if(!currentUser||currentProfile?.role!=='ceo')return;
@@ -2640,6 +2641,7 @@ document.getElementById('studentFeeForm')?.addEventListener('submit',async e=>{
  if(document.getElementById('studentAccommodationEnabled').checked){const product=inventoryProducts.find(p=>p.id===document.getElementById('studentAccommodationProduct').value),amount=Number(document.getElementById('studentAccommodationAmount').value);if(!product){notify('Choose an accommodation option');return;}if(!(amount>0)||amount>Number(product.price)){notify('Enter an accommodation payment greater than zero and not above the selected accommodation fee');return;}items.push({fee_type:'Accommodation',product_id:product.id,amount_received:amount});}
  if(category==='registered'&&!items.length){notify('Select tuition, accommodation or both to record a payment');return;}
  if(category==='registered'&&isStudentRegistrationIncomplete(resolvedFeeStudent))shouldContinueRegistration=true;
+ const paymentForm=e.currentTarget;if(paymentForm.dataset.paymentProcessing==='1')return;paymentForm.dataset.paymentProcessing='1';
  const registrationPopup=shouldContinueRegistration?window.open('about:blank','_blank'):null;
  const btn=e.target.querySelector('button[type="submit"]');btn.disabled=true;showSaving('Recording the selected student fees in one transaction.','Processing student payment');
  try{const {data,error}=await supabaseClient.rpc('finance_record_student_payment_bundle',{p_student_type:category,p_student_id:resolvedFeeStudent?.student_id||null,p_full_name:document.getElementById('newStudentFullName').value.trim(),p_phone:document.getElementById('newStudentPhone').value.trim(),p_programme:programme,p_items:items,p_payment_method:document.getElementById('studentFeeMethod').value,p_transaction_date:localDateString(),p_note:document.getElementById('studentFeeNote').value.trim()||null});if(error)throw error;
@@ -2652,7 +2654,7 @@ document.getElementById('studentFeeForm')?.addEventListener('submit',async e=>{
  }else if(registrationPopup){registrationPopup.close();}
  if(shouldContinueRegistration){notify(`Payment recorded for ${data.student_name||'student'} · Registration number: ${data.registration_number}. Opening the Student Portal to complete registration.`);}else{notify(`Payment recorded for ${data.student_name}. Registration number: ${data.registration_number}. Total received: ${naira(data.amount_received)}.`);}
  e.target.reset();resolvedFeeStudent=null;document.getElementById('registeredStudentLookup').style.display='none';document.getElementById('newStudentFields').style.display='none';document.getElementById('studentResolvedName').style.display='none';document.getElementById('registeredProfileCompletion').style.display='none';document.getElementById('studentProgrammeField').style.display='none';document.getElementById('studentFeeDate').value=localDateString();updateStudentPaymentForm();
- }catch(ex){if(registrationPopup){try{registrationPopup.close();}catch(_){}}notify('Student payment failed: '+ex.message);}finally{btn.disabled=false;hideSaving();}
+ }catch(ex){if(registrationPopup){try{registrationPopup.close();}catch(_){}}notify('Student payment failed: '+ex.message);}finally{btn.disabled=false;hideSaving();paymentForm.dataset.paymentProcessing='0';}
 });
 
 async function loadOutstandingFees(){if(!currentUser)return;renderOutstandingFees();}
