@@ -2388,7 +2388,26 @@ async function loadInventory(){
   supabaseClient.from('stock_movements').select('id,product_id,movement_type,quantity_change,quantity_before,quantity_after,note,created_by,created_at').order('created_at',{ascending:false})
  ]);
  if(p.error)throw p.error;if(m.error)throw m.error;
- inventoryProducts=p.data||[];stockMovements=m.data||[];
+ let loadedProducts=p.data||[];
+ // Ensure the JAMB tuition options exist in the shared catalogue before payments are processed.
+ const normalizeName=value=>String(value||'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();
+ const requiredJambTuition=[
+  {name:'JAMB MORNING TUITION',price:20000},
+  {name:'JAMB EVENING TUITION',price:15000}
+ ];
+ for(const required of requiredJambTuition){
+  const exists=loadedProducts.some(product=>normalizeName(product.name)===normalizeName(required.name)&&normalizeName(product.category)==='TUITION'&&!product.track_stock);
+  if(!exists){
+   const {error}=await supabaseClient.rpc('create_inventory_product',{p_name:required.name,p_category:'Tuition',p_price:required.price,p_track_stock:false,p_initial_stock:0});
+   if(error)throw new Error('Could not automatically add '+required.name+': '+error.message);
+  }
+ }
+ if(requiredJambTuition.some(required=>!loadedProducts.some(product=>normalizeName(product.name)===normalizeName(required.name)&&normalizeName(product.category)==='TUITION'&&!product.track_stock))){
+  const refreshed=await supabaseClient.from('inventory_products').select('id,name,category,price,track_stock,stock_quantity,is_active').eq('is_active',true).order('name');
+  if(refreshed.error)throw refreshed.error;
+  loadedProducts=refreshed.data||[];
+ }
+ inventoryProducts=loadedProducts;stockMovements=m.data||[];
  populateTransactionProducts();
  inventorySales=[];if(currentProfile?.role==='ceo'){const sr=await supabaseClient.from('inventory_sales').select('product_id,product_name,quantity,unit_price,total_value,amount_received,amount_due,sale_date').order('sale_date',{ascending:false});if(sr.error)throw sr.error;inventorySales=sr.data||[];renderSalesReport();}
  renderInventory();
