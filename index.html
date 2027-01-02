@@ -2211,18 +2211,21 @@ function decodeStudentPortalHtml(){
  return decodeURIComponent(escaped);
 }
 function openStudentRegistrationTab(context, popupWindow){
- const child=popupWindow||window.open('about:blank','_blank');
- if(!child){notify('Your browser blocked the registration tab. Allow pop-ups for this site and try again.');return false;}
- try{
-  const blob=new Blob([decodeStudentPortalHtml()],{type:'text/html;charset=utf-8'});
-  const portalUrl=URL.createObjectURL(blob);
-  child.addEventListener('load',()=>{
-   try{child.postMessage({type:'PRIMAX_FINANCE_PAID_STUDENT',payload:context},window.location.origin);}
-   catch(err){console.error('Could not pass paid-student details to the registration portal:',err);}
-  },{once:true});
-  child.location.href=portalUrl;
-  return true;
- }catch(err){try{child.close();}catch(_){}notify('Could not open the Student Portal: '+err.message);return false;}
+  const child=popupWindow||window.open('about:blank','_blank');
+  if(!child){notify('Your browser blocked the registration tab. Allow pop-ups for this site and try again.');return false;}
+  const registrationNumber=String(context?.registration_number||'').trim().toUpperCase();
+  if(!registrationNumber){try{child.close();}catch(_){}notify('The payment was recorded, but the student registration number was not returned. Please open the Portal and contact the office.');return false;}
+  try{
+    const portalUrl=new URL('https://portal.primaxprevarsity.com/');
+    portalUrl.searchParams.set('finance_registration',registrationNumber);
+    child.location.replace(portalUrl.toString());
+    return true;
+  }catch(err){
+    try{child.close();}catch(_){}
+    notify('Could not open the Student Portal: '+err.message);
+    return false;
+  }
+}catch(err){try{child.close();}catch(_){}notify('Could not open the Student Portal: '+err.message);return false;}
 }
 function isStudentRegistrationIncomplete(student){
  if(!student)return false;
