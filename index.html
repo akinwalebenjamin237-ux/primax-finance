@@ -2008,7 +2008,7 @@ body.show-landing #landing{display:block}
 
 </head>
 <body class="show-landing">
-<button id="pwaInstallBtn" type="button" aria-label="Install Primax Finance app" hidden>Install App</button>
+
 <div id="landing"><div class="lp-wrap">
 <header class="lp-nav"><div class="lp-brand"><img data-primax-logo src="/primax-logo-optimized.webp" alt="Primax Prevarsity logo"><span>PRIMAX FINANCE<small>Intelligence and Character</small></span></div>
 <nav class="lp-links"><button type="button" data-scroll="lp-features">Features</button><button type="button" data-scroll="lp-ceo">For the CEO</button><button type="button" data-scroll="lp-sec">For the Secretary</button></nav>
@@ -2977,59 +2977,10 @@ if(logoutButton){
 })();
 </script>
 
-<script id="primax-pwa-install">
-(function(){
-  const installButton = document.getElementById('pwaInstallBtn');
-  let installPromptEvent = null;
-  if (!installButton) return;
-
-  const isStandalone = () =>
-    (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
-    window.navigator.standalone === true;
-  const isIOS = /iphone|ipad|ipod/i.test(window.navigator.userAgent || '') ||
-    (window.navigator.platform === 'MacIntel' && window.navigator.maxTouchPoints > 1);
-
-  if (!isStandalone()) installButton.hidden = false;
-
-  window.addEventListener('beforeinstallprompt', function(event){
-    event.preventDefault();
-    installPromptEvent = event;
-    installButton.hidden = false;
-  });
-
-  window.addEventListener('appinstalled', function(){
-    installPromptEvent = null;
-    installButton.hidden = true;
-  });
-
-  installButton.addEventListener('click', async function(){
-    if (installPromptEvent) {
-      const promptEvent = installPromptEvent;
-      installPromptEvent = null;
-      await promptEvent.prompt();
-      const choice = await promptEvent.userChoice;
-      if (choice && choice.outcome === 'accepted') installButton.hidden = true;
-      return;
-    }
-    if (isIOS) {
-      window.alert("To install Primax Finance on your iPhone or iPad, open this page in Safari, tap the Share button, choose 'Add to Home Screen', then tap 'Add'.");
-    } else {
-      window.alert("To install Primax Finance, open your browser menu and choose 'Install app' or 'Add to Home Screen'. If the option is unavailable, try opening this site in Chrome or Edge.");
-    }
-  });
-
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', function(){
-      navigator.serviceWorker.register('/sw.js').catch(function(error){
-        console.warn('Primax Finance offline support could not be enabled:', error);
-      });
-    });
-  }
-})();
-</script>
 
 
-<button id="primaxInstallButton" type="button" aria-label="Install Primax Finance">
+
+<button id="primaxInstallButton" type="button" aria-label="Install Primax Finance" hidden>
   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 17v3h14v-3"/></svg>
   <span>Install App</span>
 </button>
@@ -3038,22 +2989,37 @@ if(logoutButton){
   var button=document.getElementById('primaxInstallButton');
   if(!button)return;
   var promptEvent=null;
-  var standalone=(window.matchMedia&&window.matchMedia('(display-mode: standalone)').matches)||window.navigator.standalone===true;
-  if(standalone){button.hidden=true;return;}
+  var apple=/iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  var modeQueries=['standalone','minimal-ui','fullscreen'].map(function(mode){
+    return window.matchMedia&&window.matchMedia('(display-mode: '+mode+')');
+  });
+  function isInstalled(){
+    return navigator.standalone===true||modeQueries.some(function(query){return query&&query.matches;});
+  }
+  function hideInstall(){button.hidden=true;promptEvent=null;}
+  if(isInstalled())hideInstall();
+  else if(apple)button.hidden=false;
+  modeQueries.forEach(function(query){
+    if(!query)return;
+    var onChange=function(){if(isInstalled())hideInstall();};
+    if(query.addEventListener)query.addEventListener('change',onChange);
+    else if(query.addListener)query.addListener(onChange);
+  });
   window.addEventListener('beforeinstallprompt',function(event){
+    if(isInstalled()){event.preventDefault();hideInstall();return;}
     event.preventDefault();promptEvent=event;button.hidden=false;
   });
   button.addEventListener('click',async function(){
+    if(isInstalled()){hideInstall();return;}
     if(promptEvent){
       var event=promptEvent;promptEvent=null;await event.prompt();
-      var choice=await event.userChoice;if(choice&&choice.outcome==='accepted')button.hidden=true;
+      var choice=await event.userChoice;
+      if(choice&&choice.outcome==='accepted')hideInstall();
       return;
     }
-    var apple=/iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
-    if(apple)alert('To install Primax Finance:\n1. Open this page in Safari.\n2. Tap Share.\n3. Choose Add to Home Screen.\n4. Tap Add.');
-    else alert('Open your browser menu and choose Install app or Add to Home screen.');
+    if(apple)alert('To install Primax Finance:\\n1. Open this page in Safari.\\n2. Tap Share.\\n3. Choose Add to Home Screen.\\n4. Tap Add.');
   });
-  window.addEventListener('appinstalled',function(){button.hidden=true;promptEvent=null;});
+  window.addEventListener('appinstalled',hideInstall);
   if('serviceWorker' in navigator && (location.protocol==='https:'||location.hostname==='localhost')){
     window.addEventListener('load',function(){navigator.serviceWorker.register('/sw.js',{scope:'/'}).catch(function(e){console.warn('PWA service worker registration failed',e);});},{once:true});
   }
