@@ -2428,6 +2428,29 @@ async function loadInventory(){
  renderInventory();
  if(currentProfile?.role==='ceo'){window.renderCategoryDetail();renderInventoryReconciliation();}
 }
+
+function renderInventoryReconciliation(){
+ const body=document.getElementById('inventoryReconciliationRows');
+ if(!body)return;
+ const tracked=inventoryProducts.filter(p=>p.track_stock);
+ const rows=tracked.map(p=>{
+  const movements=stockMovements.filter(m=>m.product_id===p.id).slice().sort((a,b)=>new Date(a.created_at||0)-new Date(b.created_at||0));
+  const sales=inventorySales.filter(x=>x.product_id===p.id);
+  const unitsSold=sales.reduce((n,x)=>n+Number(x.quantity||0),0);
+  const grossRevenue=sales.reduce((n,x)=>n+Number(x.total_value||0),0);
+  const adjustmentMovements=movements.filter(m=>!String(m.movement_type||'').toLowerCase().includes('sale'));
+  const stockAdjustments=adjustmentMovements.reduce((n,m)=>n+Number(m.quantity_change||0),0);
+  const openingStock=movements.length?Number(movements[0].quantity_before||0):Number(p.stock_quantity||0)+unitsSold-stockAdjustments;
+  const expectedStock=openingStock+stockAdjustments-unitsSold;
+  const recordedStock=Number(p.stock_quantity||0);
+  const difference=recordedStock-expectedStock;
+  const reconciled=Math.abs(difference)<0.0001;
+  return {name:p.name,openingStock,stockAdjustments,unitsSold,expectedStock,recordedStock,grossRevenue,difference,reconciled};
+ });
+ body.innerHTML=rows.length?rows.map(x=>`<tr><td><b>${esc(formatCatalogueName(x.name))}</b></td><td>${x.openingStock.toLocaleString('en-NG')}</td><td>${x.stockAdjustments>0?'+':''}${x.stockAdjustments.toLocaleString('en-NG')}</td><td>${x.unitsSold.toLocaleString('en-NG')}</td><td>${x.expectedStock.toLocaleString('en-NG')}</td><td>${x.recordedStock.toLocaleString('en-NG')}</td><td>${naira(x.grossRevenue)}</td><td><span class="tag ${x.reconciled?'paid':'out'}">${x.reconciled?'Matched':'Difference: '+(x.difference>0?'+':'')+x.difference.toLocaleString('en-NG')}</span></td></tr>`).join(''):'<tr><td colspan="8" class="empty">No stock-tracked products to reconcile.</td></tr>';
+}
+window.renderInventoryReconciliation=renderInventoryReconciliation;
+
 function isTrackedFee(name,category=''){const v=(String(name||'')+' '+String(category||'')).toLowerCase();return v.includes('tuition')||v.includes('hostel')||v.includes('accommodation')||v.includes('bed space');}
 function buildOutstandingFeeRows(){const rows=[];transactions.filter(t=>t.type==='Income').forEach(t=>{if(t.items?.length){t.items.forEach(it=>{if(!isTrackedFee(it.item_name,it.category))return;const allocated=feeAllocations.filter(a=>a.transaction_item_id===it.id).reduce((n,a)=>n+Number(a.amount||0),0);const payable=Number(it.line_total||0),paid=Number(it.amount_received||0)+allocated,due=Math.max(0,payable-paid);if(due>0.009)rows.push({key:t.id+'|'+it.id,transactionId:t.id,itemId:it.id,student:t.person||'Student not named',fee:it.item_name,payable,paid,due,date:t.date});});}else if(isTrackedFee(t.category,t.description)){const allocated=feeAllocations.filter(a=>a.fee_transaction_id===t.id&&!a.transaction_item_id).reduce((n,a)=>n+Number(a.amount||0),0);const payable=Number(t.totalPayable||t.amount||0),paid=Number(t.amount||0)+allocated,due=Math.max(0,payable-paid);if(due>0.009)rows.push({key:t.id+'|legacy',transactionId:t.id,itemId:null,student:t.person||'Student not named',fee:t.category,payable,paid,due,date:t.date});}});return rows.sort((a,b)=>b.date.localeCompare(a.date));}
 function renderOutstandingFees(){const body=document.getElementById('outstandingRows');if(!body)return;outstandingFeeRows=buildOutstandingFeeRows();const q=(document.getElementById('outstandingSearch')?.value||'').toLowerCase(),type=document.getElementById('outstandingType')?.value||'all';const list=outstandingFeeRows.filter(x=>(!q||(x.student+' '+x.fee).toLowerCase().includes(q))&&(type==='all'||(type==='tuition'?x.fee.toLowerCase().includes('tuition'):/(hostel|accommodation|bed space)/i.test(x.fee))));const students=new Set(list.map(x=>x.student));document.getElementById('outstandingStudentCount').textContent=students.size;document.getElementById('outstandingTotal').textContent=naira(list.reduce((n,x)=>n+x.due,0));body.innerHTML=list.length?list.map(x=>{const status=x.paid>0?'PART PAYMENT':'UNPAID',cls=x.paid>0?'pending':'out';return `<tr><td><b>${esc(x.student)}</b><br><span class="muted-note">${esc(x.date)}</span></td><td>${esc(x.fee)}</td><td>${naira(x.payable)}</td><td>${naira(x.paid)}</td><td><b>${naira(x.due)}</b></td><td><span class="tag ${cls}">${status}</span></td><td class="secretary-only"><button class="small-btn" type="button" onclick="selectOutstandingFee('${x.key}')">Record payment</button></td></tr>`;}).join(''):'<tr><td colspan="7" class="empty">No students currently have outstanding tuition or hostel fees.</td></tr>';document.querySelectorAll('#outstanding .secretary-only').forEach(el=>el.classList.toggle('hidden-role',currentProfile?.role!=='secretary'));const sel=document.getElementById('feePaymentTarget');if(sel){const prior=sel.value;sel.innerHTML='<option value="">Select a student and fee</option>'+outstandingFeeRows.map(x=>`<option value="${esc(x.key)}">${esc(x.student)} — ${esc(x.fee)} — ${naira(x.due)} outstanding</option>`).join('');if(outstandingFeeRows.some(x=>x.key===prior))sel.value=prior;updateFeePaymentBalance();}}
