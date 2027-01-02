@@ -2352,6 +2352,10 @@ function renderAll(){
  document.getElementById('expenseTotal').textContent=naira(expense);
  document.getElementById('balanceTotal').textContent=naira(income-expense);
  document.getElementById('countTotal').textContent=transactions.length;
+ // Render transaction history immediately, before dashboard charts/reports. A failure in an
+ // unrelated dashboard widget must never prevent the CEO/Secretary transaction tables loading.
+ renderTransactions();
+ renderSecretaryDashboard();
  document.getElementById('recentRows').innerHTML=rows(transactions.slice(0,6));
  document.getElementById('recent').innerHTML=transactions.length?transactions.slice(0,5).map(x=>`<div class="activity-item"><div class="activity-icon" style="background:${x.type==='Income'?'#eef7f3':'#fff0f1'};color:${x.type==='Income'?'#16845b':'#EE1212'}">${x.type==='Income'?'<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m0 0-5-5m5 5 5-5"/></svg>':'<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m0 0-5 5m5-5 5 5"/></svg>'}</div><div><b>${esc(x.person||x.category)}</b><small>${esc(x.category)} · ${esc(x.date)}</small></div><strong>${x.type==='Expense'?'-':'+'}${naira(x.amount)}</strong></div>`).join(''):'<div class="empty">Your latest transactions will appear here.</div>';
  const months=Array.from({length:12},(_,i)=>({i,inc:0,exp:0}));
@@ -2369,7 +2373,7 @@ function renderAll(){
  const cats={};reportTx.forEach(x=>{if(x.type==='Income'&&x.items?.length){x.items.forEach(it=>{cats[it.category]??={inc:0,exp:0};cats[it.category].inc+=Number(it.amount_received||0);});}else{cats[x.category]??={inc:0,exp:0};cats[x.category][x.type==='Income'?'inc':'exp']+=x.amount;}});
  const entries=Object.entries(cats);
  document.getElementById('categoryRows').innerHTML=entries.length?entries.map(([k,v])=>`<tr><td>${esc(k)}</td><td>${naira(v.inc)}</td><td>${naira(v.exp)}</td><td><b>${naira(v.inc-v.exp)}</b></td></tr>`).join(''):'<tr><td colspan="4" class="empty">No data to report yet.</td></tr>';
- renderTransactions();renderSecretaryDashboard();renderCategoryDetail();
+ renderCategoryDetail();
 }
 
 function currentMonthBounds(){const now=new Date(),start=new Date(now.getFullYear(),now.getMonth(),1),end=new Date(now.getFullYear(),now.getMonth()+1,0);const fmt=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;return {start:fmt(start),end:fmt(end)};}
