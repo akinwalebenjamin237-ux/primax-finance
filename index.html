@@ -2225,7 +2225,6 @@ function openStudentRegistrationTab(context, popupWindow){
     notify('Could not open the Student Portal: '+err.message);
     return false;
   }
-}catch(err){try{child.close();}catch(_){}notify('Could not open the Student Portal: '+err.message);return false;}
 }
 function isStudentRegistrationIncomplete(student){
  if(!student)return false;
