@@ -2006,6 +2006,16 @@ body.show-landing #landing{display:block}
 @media(max-width:520px){#primaxInstallButton{right:12px;bottom:calc(14px + env(safe-area-inset-bottom,0px));padding:11px 14px;font-size:12px}}
 </style>
 
+<style>
+/* Keep catalogue actions in fixed columns so every delete control lines up. */
+#productRows .product-actions-cell{vertical-align:middle}
+#productRows .product-action-grid{display:grid;grid-template-columns:108px 108px 42px;align-items:center;justify-content:start;gap:8px;min-height:42px;white-space:nowrap;flex-wrap:nowrap}
+#productRows .product-action-grid .small-btn{height:36px;display:inline-flex;align-items:center;justify-content:center;margin:0}
+#productRows .product-action-grid .action-stock-placeholder{display:block;width:108px;height:1px}
+#productRows .product-action-grid .product-delete-btn{width:42px;height:42px;min-width:42px;flex:0 0 42px;padding:0}
+#productRows .product-action-grid .product-delete-btn svg{width:23px;height:23px;stroke-width:2.1}
+@media(max-width:650px){#productRows .product-action-grid{grid-template-columns:100px 100px 42px;gap:6px}}
+</style>
 </head>
 <body class="show-landing">
 
@@ -2746,7 +2756,7 @@ document.getElementById('addReceiptItem').addEventListener('click',()=>addReceip
 function updateTransactionTypeFields(){const isIncome=document.getElementById('type').value==='Income';document.getElementById('incomeItemsArea').style.display=isIncome?'block':'none';document.getElementById('expenseFields').style.display=isIncome?'none':'block';document.getElementById('multiAmountReceived').required=isIncome;document.getElementById('amount').required=!isIncome;document.getElementById('personFieldLabel').textContent=isIncome?'Student name / Parent / Guardian':'Expense recipient';document.getElementById('person').placeholder=isIncome?'Enter student, parent or guardian name':'Enter the person or business Primax paid';document.getElementById('counterpartyNote').innerHTML=isIncome?'Recipient: <b>Primax Prevarsity</b>':'Payer: <b>Primax Prevarsity</b>';if(isIncome&&!receiptDraftItems.length&&inventoryProducts.length)addReceiptDraftItem();}
 
 function renderInventory(){
- const rows=inventoryProducts.map(p=>`<tr><td><b>${esc(formatCatalogueName(p.name))}</b></td><td>${esc(p.category)}</td><td>${naira(p.price)}</td><td>${p.track_stock?'Physical item':'Service / fee'}</td><td>${p.track_stock?`<span class="${p.stock_quantity<=3?'stock-low':''}">${p.stock_quantity}</span>`:'—'}</td><td><div class="inline-actions">${currentProfile?.role==='ceo'? `<button class="small-btn" type="button" onclick="changePrice('${p.id}')">Change price</button>`:''}${p.track_stock?`<button class="small-btn" type="button" onclick="prefillStock('${p.id}')">Adjust stock</button>`:''}${currentProfile?.role==='ceo'? `<button class="small-btn product-delete-btn" type="button" title="Delete product or service" aria-label="Delete ${esc(formatCatalogueName(p.name))}" onclick="deleteProduct('${p.id}')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m-11 0 1 14h12l1-14M10 10v7m4-7v7"/></svg></button>`:''}</div></td></tr>`).join('');
+ const rows=inventoryProducts.map(p=>`<tr><td><b>${esc(formatCatalogueName(p.name))}</b></td><td>${esc(p.category)}</td><td>${naira(p.price)}</td><td>${p.track_stock?'Physical item':'Service / fee'}</td><td>${p.track_stock?`<span class="${p.stock_quantity<=3?'stock-low':''}">${p.stock_quantity}</span>`:'—'}</td><td class="product-actions-cell"><div class="inline-actions product-action-grid">${currentProfile?.role==='ceo'? `<button class="small-btn action-price" type="button" onclick="changePrice('${p.id}')">Change price</button>`:''}${p.track_stock?`<button class="small-btn action-stock" type="button" onclick="prefillStock('${p.id}')">Adjust stock</button>`:'<span class="action-stock-placeholder" aria-hidden="true"></span>'}${currentProfile?.role==='ceo'? `<button class="small-btn product-delete-btn action-delete" type="button" title="Delete product or service" aria-label="Delete ${esc(formatCatalogueName(p.name))}" onclick="deleteProduct('${p.id}')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m-11 0 1 14h12l1-14M10 10v7m4-7v7"/></svg></button>`:''}</div></td></tr>`).join('');
  document.getElementById('productRows').innerHTML=rows||'<tr><td colspan="6" class="empty">No products added yet.</td></tr>';
  document.getElementById('productCount').textContent=inventoryProducts.length+' active item(s)';
  const opts=inventoryProducts.filter(p=>p.track_stock).map(p=>`<option value="${p.id}">${esc(formatCatalogueName(p.name))} — ${p.stock_quantity} in stock</option>`).join('');
